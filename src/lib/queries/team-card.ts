@@ -1,18 +1,13 @@
 import { prisma } from "@/lib/db";
-import { zTo100 } from "@/lib/card-radar";
+import { pctTo100 } from "@/lib/card-radar";
 import { gated } from "@/lib/gating";
 
-type PopStats = {
-  acsMean: number;
-  acsStd: number;
-  consMean: number;
-  consStd: number;
-  atkMean: number;
-  atkStd: number;
-  defMean: number;
-  defStd: number;
-  pistolMean: number;
-  pistolStd: number;
+type RadarPercentiles = {
+  atkPct: number | null;
+  defPct: number | null;
+  pistolPct: number | null;
+  acsPct: number | null;
+  consistencyPct: number | null;
 };
 
 type TeamAgg = {
@@ -31,8 +26,19 @@ type TeamAgg = {
   perfMaps: number;
 };
 
-async function getPopulationStats(): Promise<PopStats> {
-  const [row] = await prisma.$queryRawUnsafe<PopStats[]>(`
+/**
+ * Percentile rank (0-1) of this team against every other eligible team,
+ * for each of the 5 radar axes — same PERCENT_RANK()-based approach as
+ * getRadarPercentiles in player-card.ts (see the comment on pctTo100 in
+ * card-radar.ts for why percentile replaced a z-score scale). Unlike the
+ * player version, these population CTEs were already at team grain (one
+ * row per team), so this is purely the percentile swap, not a grain fix.
+ */
+async function getRadarPercentiles(id: number): Promise<RadarPercentiles> {
+  const [row] = await prisma.$queryRawUnsafe<
+    { atkPct: number | null; defPct: number | null; pistolPct: number | null; acsPct: number | null; consistencyPct: number | null }[]
+  >(
+    `
     WITH team_acs AS (
       SELECT pm."teamId", AVG(pm."acsAll"::float8) AS acs
       FROM player_map pm
@@ -81,20 +87,41 @@ async function getPopulationStats(): Promise<PopStats> {
         COUNT(*) FILTER (WHERE "roundNum" IN (1, 13) AND won) AS pistol_wins
       FROM round_persp
       GROUP BY "teamId"
+    ),
+    acs_ranked AS (SELECT "teamId", PERCENT_RANK() OVER (ORDER BY acs) AS pct FROM team_acs),
+    cons_ranked AS (SELECT "teamId", PERCENT_RANK() OVER (ORDER BY diff_stdev DESC) AS pct FROM team_consistency),
+    atk_ranked AS (
+      SELECT "teamId", PERCENT_RANK() OVER (ORDER BY atk_wins::float8 / NULLIF(atk_rounds, 0)) AS pct
+      FROM team_rates WHERE atk_rounds >= 20
+    ),
+    def_ranked AS (
+      SELECT "teamId", PERCENT_RANK() OVER (ORDER BY def_wins::float8 / NULLIF(def_rounds, 0)) AS pct
+      FROM team_rates WHERE def_rounds >= 20
+    ),
+    pistol_ranked AS (
+      SELECT "teamId", PERCENT_RANK() OVER (ORDER BY pistol_wins::float8 / NULLIF(pistol_rounds, 0)) AS pct
+      FROM team_rates WHERE pistol_rounds >= 10
     )
     SELECT
-      (SELECT AVG(acs) FROM team_acs) AS "acsMean",
-      (SELECT STDDEV_SAMP(acs) FROM team_acs) AS "acsStd",
-      (SELECT AVG(diff_stdev) FROM team_consistency) AS "consMean",
-      (SELECT STDDEV_SAMP(diff_stdev) FROM team_consistency) AS "consStd",
-      (SELECT AVG(atk_wins::float8 / NULLIF(atk_rounds, 0)) FROM team_rates WHERE atk_rounds >= 20) AS "atkMean",
-      (SELECT STDDEV_SAMP(atk_wins::float8 / NULLIF(atk_rounds, 0)) FROM team_rates WHERE atk_rounds >= 20) AS "atkStd",
-      (SELECT AVG(def_wins::float8 / NULLIF(def_rounds, 0)) FROM team_rates WHERE def_rounds >= 20) AS "defMean",
-      (SELECT STDDEV_SAMP(def_wins::float8 / NULLIF(def_rounds, 0)) FROM team_rates WHERE def_rounds >= 20) AS "defStd",
-      (SELECT AVG(pistol_wins::float8 / NULLIF(pistol_rounds, 0)) FROM team_rates WHERE pistol_rounds >= 10) AS "pistolMean",
-      (SELECT STDDEV_SAMP(pistol_wins::float8 / NULLIF(pistol_rounds, 0)) FROM team_rates WHERE pistol_rounds >= 10) AS "pistolStd"
-  `);
-  return row;
+      ar.pct AS "atkPct", dr.pct AS "defPct", pr.pct AS "pistolPct", acr.pct AS "acsPct", cr.pct AS "consistencyPct"
+    FROM teams t
+    LEFT JOIN atk_ranked ar ON ar."teamId" = t.id
+    LEFT JOIN def_ranked dr ON dr."teamId" = t.id
+    LEFT JOIN pistol_ranked pr ON pr."teamId" = t.id
+    LEFT JOIN acs_ranked acr ON acr."teamId" = t.id
+    LEFT JOIN cons_ranked cr ON cr."teamId" = t.id
+    WHERE t.id = $1
+    `,
+    id,
+  );
+
+  return {
+    atkPct: row?.atkPct ?? null,
+    defPct: row?.defPct ?? null,
+    pistolPct: row?.pistolPct ?? null,
+    acsPct: row?.acsPct ?? null,
+    consistencyPct: row?.consistencyPct ?? null,
+  };
 }
 
 async function getTeamAgg(id: number): Promise<TeamAgg> {
@@ -185,27 +212,14 @@ export async function getTeamCard(id: number) {
   const team = await prisma.team.findUnique({ where: { id } });
   if (!team) return null;
 
-  const [pop, agg] = await Promise.all([getPopulationStats(), getTeamAgg(id)]);
-
-  const z = (value: number | null, mean: number, std: number) =>
-    value === null || std === 0 ? null : (value - mean) / std;
-
-  const attackRate = agg.attackRounds >= 20 ? agg.attackWins / agg.attackRounds : null;
-  const defenseRate = agg.defenseRounds >= 20 ? agg.defenseWins / agg.defenseRounds : null;
-  const pistolRate = agg.pistolRounds >= 10 ? agg.pistolWins / agg.pistolRounds : null;
+  const [pct, agg] = await Promise.all([getRadarPercentiles(id), getTeamAgg(id)]);
 
   const radar = [
-    { label: "Attack", score: attackRate !== null ? zTo100(z(attackRate, pop.atkMean, pop.atkStd)!) : null },
-    { label: "Defense", score: defenseRate !== null ? zTo100(z(defenseRate, pop.defMean, pop.defStd)!) : null },
-    { label: "Pistols", score: pistolRate !== null ? zTo100(z(pistolRate, pop.pistolMean, pop.pistolStd)!) : null },
-    { label: "Firepower", score: agg.acs !== null ? zTo100(z(agg.acs, pop.acsMean, pop.acsStd)!) : null },
-    {
-      label: "Consistency",
-      score:
-        agg.diffStdev !== null && agg.diffStdevMaps >= 5
-          ? zTo100(-z(agg.diffStdev, pop.consMean, pop.consStd)!)
-          : null,
-    },
+    { label: "Attack", score: pct.atkPct !== null ? pctTo100(pct.atkPct) : null },
+    { label: "Defense", score: pct.defPct !== null ? pctTo100(pct.defPct) : null },
+    { label: "Pistols", score: pct.pistolPct !== null ? pctTo100(pct.pistolPct) : null },
+    { label: "Firepower", score: pct.acsPct !== null ? pctTo100(pct.acsPct) : null },
+    { label: "Consistency", score: pct.consistencyPct !== null ? pctTo100(pct.consistencyPct) : null },
   ];
 
   return {

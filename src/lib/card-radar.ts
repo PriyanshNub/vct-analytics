@@ -53,8 +53,16 @@ export function axisLines(cx: number, cy: number, radius: number): [number, numb
   });
 }
 
-/** Dataset-wide z-score -> 0-100 scale, centered at 50 (z=0). Shared by
- *  every radar metric so "average" always means the same visual position. */
-export function zTo100(z: number): number {
-  return Math.max(0, Math.min(100, 50 + z * 15));
+/** Percentile rank (0-1, from SQL PERCENT_RANK()) -> 0-100 scale. Replaced
+ *  an earlier z-score * 15 + 50 approach: that compared each player's
+ *  *multi-map average* against the population's *per-map* mean/stdev — a
+ *  grain mismatch that understated real spread (an average has far less
+ *  variance than a single map) and left almost everyone clustered near 50
+ *  regardless of how they actually ranked. Percentile rank is computed
+ *  directly against the population of other players'/teams' own averages,
+ *  so the full 0-100 range gets used the way "percentile" actually means:
+ *  the best in the dataset scores near 100, not just whoever is a few
+ *  standard deviations out. */
+export function pctTo100(percentRank: number): number {
+  return Math.max(0, Math.min(100, percentRank * 100));
 }

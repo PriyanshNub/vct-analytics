@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/db";
-import { zTo100 } from "@/lib/card-radar";
+import { pctTo100 } from "@/lib/card-radar";
 import { gated } from "@/lib/gating";
 import { roleForAgent } from "@/lib/agent-roles";
 
@@ -17,17 +17,12 @@ const CLUTCH_COUNT_SQL = `(
   + COALESCE("clutch1v4", 0) + COALESCE("clutch1v5", 0)
 )`;
 
-type PopStats = {
-  fkMean: number;
-  fkStd: number;
-  tradeMean: number;
-  tradeStd: number;
-  clutchMean: number;
-  clutchStd: number;
-  assistMean: number;
-  assistStd: number;
-  consistencyMean: number; // mean of per-player rating stdev
-  consistencyStd: number;
+type RadarPercentiles = {
+  fkPct: number | null;
+  tradePct: number | null;
+  clutchPct: number | null;
+  assistPct: number | null;
+  consistencyPct: number | null;
 };
 
 type PlayerAgg = {
@@ -36,8 +31,6 @@ type PlayerAgg = {
   tradeAvg: number | null;
   clutchAvg: number | null;
   assistAvg: number | null;
-  ratingStdev: number | null;
-  ratingStdevMaps: number;
   acs: number | null;
   adr: number | null;
   kast: number | null;
@@ -48,44 +41,64 @@ type PlayerAgg = {
   perfMaps: number;
 };
 
-async function getPopulationStats(): Promise<PopStats> {
+/**
+ * Percentile rank (0-1) of this player against every other eligible
+ * player, for each of the 5 radar axes — computed against the population
+ * of *players' own per-career averages*, not raw per-map values (an
+ * earlier z-score version compared a player's multi-map average to the
+ * per-map population mean/stdev, a grain mismatch that understated real
+ * spread; see the comment on pctTo100 in card-radar.ts). Each metric's
+ * PERCENT_RANK() runs over only the players who have that metric (a
+ * player with zero performance-available maps has no fk_avg etc., and
+ * must not be ranked as if their missing data were a real zero).
+ * Consistency ranks ascending on rating stdev *descending* — the lowest
+ * stdev (steadiest performer) should land at the top percentile, and
+ * PERCENT_RANK() always assigns 1.0 (100th percentile) to the last row
+ * in its ORDER BY, so ordering by stdev DESC puts the smallest stdev
+ * last, at the top of the scale.
+ */
+async function getRadarPercentiles(id: number): Promise<RadarPercentiles> {
   const [row] = await prisma.$queryRawUnsafe<
-    { fkMean: number; fkStd: number; tradeMean: number; tradeStd: number; clutchMean: number; clutchStd: number; assistMean: number; assistStd: number }[]
-  >(`
-    SELECT
-      AVG(pm."fkAll"::float8) AS "fkMean", STDDEV_SAMP(pm."fkAll"::float8) AS "fkStd",
-      AVG((LN(pm."fkAll" + 1) - LN(pm."fdAll" + 1))) AS "tradeMean",
-      STDDEV_SAMP((LN(pm."fkAll" + 1) - LN(pm."fdAll" + 1))) AS "tradeStd",
-      AVG(${CLUTCH_SCORE_SQL}::float8) AS "clutchMean", STDDEV_SAMP(${CLUTCH_SCORE_SQL}::float8) AS "clutchStd",
-      AVG(pm."assistsAll"::float8) AS "assistMean", STDDEV_SAMP(pm."assistsAll"::float8) AS "assistStd"
-    FROM player_map pm
-    JOIN maps mp ON pm."matchId" = mp."matchId" AND pm."gameId" = mp."gameId"
-    WHERE mp."performanceAvailable" AND pm."fkAll" IS NOT NULL
-  `);
-
-  const [consistencyRow] = await prisma.$queryRawUnsafe<{ mean: number; std: number }[]>(`
+    { fkPct: number | null; tradePct: number | null; clutchPct: number | null; assistPct: number | null; consistencyPct: number | null }[]
+  >(
+    `
     WITH per_player AS (
-      SELECT pm."playerId", STDDEV_SAMP(pm."ratingAll") AS rating_stdev, COUNT(*) AS n
+      SELECT
+        pm."playerId",
+        AVG(pm."fkAll"::float8) FILTER (WHERE mp."performanceAvailable") AS fk_avg,
+        AVG((LN(pm."fkAll" + 1) - LN(pm."fdAll" + 1))) FILTER (WHERE mp."performanceAvailable") AS trade_avg,
+        AVG(${CLUTCH_SCORE_SQL}::float8) FILTER (WHERE mp."performanceAvailable") AS clutch_avg,
+        AVG(pm."assistsAll"::float8) FILTER (WHERE mp."performanceAvailable") AS assist_avg,
+        (CASE WHEN COUNT(*) FILTER (WHERE mp."performanceAvailable" AND pm."ratingAll" IS NOT NULL) >= 5
+          THEN STDDEV_SAMP(pm."ratingAll") FILTER (WHERE mp."performanceAvailable") END) AS rating_stdev
       FROM player_map pm
       JOIN maps mp ON pm."matchId" = mp."matchId" AND pm."gameId" = mp."gameId"
-      WHERE mp."performanceAvailable" AND pm."ratingAll" IS NOT NULL
       GROUP BY pm."playerId"
-      HAVING COUNT(*) >= 5
-    )
-    SELECT AVG(rating_stdev) AS mean, STDDEV_SAMP(rating_stdev) AS std FROM per_player
-  `);
+    ),
+    fk_ranked AS (SELECT "playerId", PERCENT_RANK() OVER (ORDER BY fk_avg) AS pct FROM per_player WHERE fk_avg IS NOT NULL),
+    trade_ranked AS (SELECT "playerId", PERCENT_RANK() OVER (ORDER BY trade_avg) AS pct FROM per_player WHERE trade_avg IS NOT NULL),
+    clutch_ranked AS (SELECT "playerId", PERCENT_RANK() OVER (ORDER BY clutch_avg) AS pct FROM per_player WHERE clutch_avg IS NOT NULL),
+    assist_ranked AS (SELECT "playerId", PERCENT_RANK() OVER (ORDER BY assist_avg) AS pct FROM per_player WHERE assist_avg IS NOT NULL),
+    consistency_ranked AS (SELECT "playerId", PERCENT_RANK() OVER (ORDER BY rating_stdev DESC) AS pct FROM per_player WHERE rating_stdev IS NOT NULL)
+    SELECT
+      fkr.pct AS "fkPct", tr.pct AS "tradePct", cr.pct AS "clutchPct", ar.pct AS "assistPct", cor.pct AS "consistencyPct"
+    FROM per_player p
+    LEFT JOIN fk_ranked fkr ON fkr."playerId" = p."playerId"
+    LEFT JOIN trade_ranked tr ON tr."playerId" = p."playerId"
+    LEFT JOIN clutch_ranked cr ON cr."playerId" = p."playerId"
+    LEFT JOIN assist_ranked ar ON ar."playerId" = p."playerId"
+    LEFT JOIN consistency_ranked cor ON cor."playerId" = p."playerId"
+    WHERE p."playerId" = $1
+    `,
+    id,
+  );
 
   return {
-    fkMean: row.fkMean,
-    fkStd: row.fkStd,
-    tradeMean: row.tradeMean,
-    tradeStd: row.tradeStd,
-    clutchMean: row.clutchMean,
-    clutchStd: row.clutchStd,
-    assistMean: row.assistMean,
-    assistStd: row.assistStd,
-    consistencyMean: consistencyRow?.mean ?? 0,
-    consistencyStd: consistencyRow?.std ?? 1,
+    fkPct: row?.fkPct ?? null,
+    tradePct: row?.tradePct ?? null,
+    clutchPct: row?.clutchPct ?? null,
+    assistPct: row?.assistPct ?? null,
+    consistencyPct: row?.consistencyPct ?? null,
   };
 }
 
@@ -98,8 +111,6 @@ async function getPlayerAgg(id: number): Promise<PlayerAgg> {
       tradeAvg: number | null;
       clutchAvg: number | null;
       assistAvg: number | null;
-      ratingStdev: number | null;
-      ratingStdevMaps: bigint;
       acs: number | null;
       adr: number | null;
       kast: number | null;
@@ -117,8 +128,6 @@ async function getPlayerAgg(id: number): Promise<PlayerAgg> {
       AVG((LN(pm."fkAll" + 1) - LN(pm."fdAll" + 1))) FILTER (WHERE mp."performanceAvailable") AS "tradeAvg",
       AVG(${CLUTCH_SCORE_SQL}::float8) FILTER (WHERE mp."performanceAvailable") AS "clutchAvg",
       AVG(pm."assistsAll"::float8) FILTER (WHERE mp."performanceAvailable") AS "assistAvg",
-      (SELECT STDDEV_SAMP(pm2."ratingAll") FROM player_map pm2 JOIN maps mp2 ON pm2."matchId"=mp2."matchId" AND pm2."gameId"=mp2."gameId" WHERE pm2."playerId" = $1 AND mp2."performanceAvailable" AND pm2."ratingAll" IS NOT NULL) AS "ratingStdev",
-      (SELECT COUNT(*)::bigint FROM player_map pm2 JOIN maps mp2 ON pm2."matchId"=mp2."matchId" AND pm2."gameId"=mp2."gameId" WHERE pm2."playerId" = $1 AND mp2."performanceAvailable" AND pm2."ratingAll" IS NOT NULL) AS "ratingStdevMaps",
       AVG(pm."acsAll"::float8) FILTER (WHERE mp."performanceAvailable") AS acs,
       AVG(pm."adrAll"::float8) FILTER (WHERE mp."performanceAvailable") AS adr,
       AVG(pm."kastAll"::float8) FILTER (WHERE mp."performanceAvailable") AS kast,
@@ -140,8 +149,6 @@ async function getPlayerAgg(id: number): Promise<PlayerAgg> {
     tradeAvg: row.tradeAvg,
     clutchAvg: row.clutchAvg,
     assistAvg: row.assistAvg,
-    ratingStdev: row.ratingStdev,
-    ratingStdevMaps: Number(row.ratingStdevMaps),
     acs: row.acs,
     adr: row.adr,
     kast: row.kast,
@@ -156,8 +163,8 @@ export async function getPlayerCard(id: number) {
   const player = await prisma.player.findUnique({ where: { id } });
   if (!player) return null;
 
-  const [pop, agg, topAgent] = await Promise.all([
-    getPopulationStats(),
+  const [pct, agg, topAgent] = await Promise.all([
+    getRadarPercentiles(id),
     getPlayerAgg(id),
     prisma.$queryRawUnsafe<{ agent: string }[]>(
       `SELECT pm."agents"[1] AS agent FROM player_map pm WHERE pm."playerId" = $1 AND pm."agents"[1] IS NOT NULL GROUP BY 1 ORDER BY COUNT(*) DESC LIMIT 1`,
@@ -165,21 +172,12 @@ export async function getPlayerCard(id: number) {
     ),
   ]);
 
-  const z = (value: number | null, mean: number, std: number) =>
-    value === null || std === 0 ? null : (value - mean) / std;
-
   const radar = [
-    { label: "Entry", score: agg.fkAvg !== null ? zTo100(z(agg.fkAvg, pop.fkMean, pop.fkStd)!) : null },
-    { label: "Trading", score: agg.tradeAvg !== null ? zTo100(z(agg.tradeAvg, pop.tradeMean, pop.tradeStd)!) : null },
-    { label: "Clutch", score: agg.clutchAvg !== null ? zTo100(z(agg.clutchAvg, pop.clutchMean, pop.clutchStd)!) : null },
-    { label: "Utility", score: agg.assistAvg !== null ? zTo100(z(agg.assistAvg, pop.assistMean, pop.assistStd)!) : null },
-    {
-      label: "Consistency",
-      score:
-        agg.ratingStdev !== null && agg.ratingStdevMaps >= 5
-          ? zTo100(-z(agg.ratingStdev, pop.consistencyMean, pop.consistencyStd)!)
-          : null,
-    },
+    { label: "Entry", score: pct.fkPct !== null ? pctTo100(pct.fkPct) : null },
+    { label: "Trading", score: pct.tradePct !== null ? pctTo100(pct.tradePct) : null },
+    { label: "Clutch", score: pct.clutchPct !== null ? pctTo100(pct.clutchPct) : null },
+    { label: "Utility", score: pct.assistPct !== null ? pctTo100(pct.assistPct) : null },
+    { label: "Consistency", score: pct.consistencyPct !== null ? pctTo100(pct.consistencyPct) : null },
   ];
 
   return {
