@@ -91,7 +91,7 @@ export function KillRecordsView() {
           </TableHeader>
           <TableBody>
             {records.map((r, i) => (
-              <TableRow key={r.matchId + r.player.id + i}>
+              <TableRow key={`${r.matchId}-${r.player.id}-${i}`}>
                 <TableCell>{i + 1}</TableCell>
                 <TableCell className="font-medium">
                   {countryFlag(r.player.country ?? null)} {r.player.handle}

@@ -19,6 +19,7 @@ type RankBy = "diff" | "per_round";
 
 type DiffRecord = {
   matchId: string;
+  gameId: string | null;
   killer: { id: number; handle: string };
   victim: { id: number; handle: string };
   kFor: number;
@@ -132,7 +133,7 @@ export function HeadToHeadView() {
             </TableHeader>
             <TableBody>
               {diffRecords.map((r, i) => (
-                <TableRow key={r.matchId + r.killer.id}>
+                <TableRow key={`${r.matchId}-${r.gameId ?? ""}-${r.killer.id}-${r.victim.id}`}>
                   <TableCell>{i + 1}</TableCell>
                   <TableCell className="font-medium">{r.killer.handle}</TableCell>
                   <TableCell>{r.victim.handle}</TableCell>
