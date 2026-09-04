@@ -6,6 +6,13 @@ export function formatDecimal(n: number, digits = 2): string {
   return n.toFixed(digits);
 }
 
+/** Formats a 0-1 fraction as a percentage (e.g. 0.427 -> "42.7%"). Not for
+ *  KAST/HS%, which the source already stores as 0-100 — format those with
+ *  formatDecimal + a literal "%" instead. */
+export function formatPercent(fraction: number, digits = 1): string {
+  return `${(fraction * 100).toFixed(digits)}%`;
+}
+
 export function formatDate(d: Date | string | null): string {
   if (!d) return "—";
   const date = typeof d === "string" ? new Date(d) : d;
