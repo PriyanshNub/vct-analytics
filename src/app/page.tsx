@@ -1,31 +1,15 @@
-import { Badge } from "@/components/ui/badge";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { HomeView } from "@/components/home-view";
 
 export default function Home() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 p-8 dark:bg-black">
-      <Card className="w-full max-w-md">
-        <CardHeader>
-          <div className="flex items-center justify-between">
-            <CardTitle>vct-analytics</CardTitle>
-            <Badge variant="secondary">scaffold</Badge>
-          </div>
-          <CardDescription>
-            VCT esports stats, leaderboards, and records — with a two-layer
-            Match Performance Rating + Glicko-2 career skill rating.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="text-sm text-muted-foreground">
-          Next.js + shadcn/ui + Tailwind + Prisma/Postgres scaffold is wired
-          up. No real features yet.
-        </CardContent>
-      </Card>
+    <div className="mx-auto max-w-7xl space-y-6 px-4 py-8">
+      <div>
+        <h1 className="text-3xl font-bold tracking-tight">All-Time Legacy Tracker</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Career records across every tier 1 VCT pro match · 2021–present.
+        </p>
+      </div>
+      <HomeView />
     </div>
   );
 }
