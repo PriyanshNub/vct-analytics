@@ -5,6 +5,7 @@ import { StatCell } from "@/components/stat-cell";
 import { RatingChart } from "@/components/rating-chart";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Table,
   TableBody,
@@ -65,6 +66,13 @@ export default async function PlayerProfilePage({ params }: { params: Promise<{ 
               </div>
             </div>
           </div>
+          <Button
+            variant="outline"
+            nativeButton={false}
+            render={<a href={`/api/card/player/${profile.id}`} download={`${profile.handle}-card.png`} />}
+          >
+            Download card
+          </Button>
         </CardContent>
       </Card>
 

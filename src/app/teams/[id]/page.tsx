@@ -3,6 +3,7 @@ import Link from "next/link";
 import { getTeamProfile } from "@/lib/queries/team-profile";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Table,
   TableBody,
@@ -37,6 +38,13 @@ export default async function TeamProfilePage({ params }: { params: Promise<{ id
               win rate
             </p>
           </div>
+          <Button
+            variant="outline"
+            nativeButton={false}
+            render={<a href={`/api/card/team/${team.id}`} download={`${team.name}-card.png`} />}
+          >
+            Download card
+          </Button>
         </CardContent>
       </Card>
 
