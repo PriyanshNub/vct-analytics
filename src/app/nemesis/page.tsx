@@ -1,4 +1,7 @@
+import type { Metadata } from "next";
 import { NemesisView } from "@/components/nemesis-view";
+
+export const metadata: Metadata = { title: "Nemesis" };
 
 export default function NemesisPage() {
   return (

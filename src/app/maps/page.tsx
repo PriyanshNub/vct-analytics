@@ -1,4 +1,7 @@
+import type { Metadata } from "next";
 import { MapRecordsView } from "@/components/map-records-view";
+
+export const metadata: Metadata = { title: "Map Records" };
 
 export default function MapsPage() {
   return (

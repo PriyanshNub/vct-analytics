@@ -1,4 +1,7 @@
+import type { Metadata } from "next";
 import { StatsTable } from "@/components/stats-table";
+
+export const metadata: Metadata = { title: "Player Stats" };
 
 export default function StatsPage() {
   return (

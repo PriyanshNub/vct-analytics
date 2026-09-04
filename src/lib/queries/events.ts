@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { prisma } from "@/lib/db";
 import {
   normalizeRound,
@@ -78,7 +79,7 @@ type MatchRow = {
   score1: number | null;
 };
 
-export async function getEventDetail(id: number) {
+export const getEventDetail = cache(async function getEventDetail(id: number) {
   const meta = await prisma.$queryRaw<
     { event: string; eventSlug: string | null; region: string | null; isInternational: boolean | null }[]
   >`SELECT event, "eventSlug", region, "isInternational" FROM matches WHERE "eventId" = ${id} LIMIT 1`;
@@ -162,6 +163,6 @@ export async function getEventDetail(id: number) {
       .map((tid) => ({ id: tid, name: teamNames.get(tid) ?? "Unknown" }))
       .sort((a, b) => a.name.localeCompare(b.name)),
   };
-}
+});
 
 export type EventDetail = NonNullable<Awaited<ReturnType<typeof getEventDetail>>>;

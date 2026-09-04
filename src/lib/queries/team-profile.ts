@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { prisma } from "@/lib/db";
 
 type RosterRow = { playerId: number; handle: string; country: string | null; startDate: Date; mapsPlayed: number };
@@ -14,7 +15,7 @@ type MapWinRateRow = { mapName: string | null; played: bigint; wins: bigint };
 
 /** Shared by GET /api/teams/:id and the /teams/[id] page — same pattern
  *  as getPlayerProfile (see src/lib/queries/player-profile.ts). */
-export async function getTeamProfile(id: number) {
+export const getTeamProfile = cache(async function getTeamProfile(id: number) {
   const team = await prisma.team.findUnique({ where: { id } });
   if (!team) return null;
 
@@ -89,6 +90,6 @@ export async function getTeamProfile(id: number) {
       winRate: Number(r.played) > 0 ? Number(r.wins) / Number(r.played) : null,
     })),
   };
-}
+});
 
 export type TeamProfile = NonNullable<Awaited<ReturnType<typeof getTeamProfile>>>;

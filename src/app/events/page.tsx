@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { getEventsIndex } from "@/lib/queries/events";
 import { Card, CardContent } from "@/components/ui/card";
@@ -5,6 +6,8 @@ import { Badge } from "@/components/ui/badge";
 import { formatDate, formatNumber } from "@/lib/format";
 
 export const revalidate = 3600;
+
+export const metadata: Metadata = { title: "Events" };
 
 export default async function EventsPage() {
   const events = await getEventsIndex();

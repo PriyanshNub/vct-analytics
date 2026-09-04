@@ -15,7 +15,10 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "vct-analytics",
+  title: {
+    template: "%s | vct-analytics",
+    default: "vct-analytics",
+  },
   description: "VCT esports stats, leaderboards, and records with a two-layer MPR + Glicko-2 rating system.",
 };
 

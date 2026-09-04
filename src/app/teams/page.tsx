@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { getTeamsIndex, type TeamIndexRow } from "@/lib/queries/teams";
 import { AzJumpNav } from "@/components/az-jump-nav";
@@ -13,6 +14,8 @@ import {
 } from "@/components/ui/table";
 
 export const revalidate = 3600;
+
+export const metadata: Metadata = { title: "Teams" };
 
 function letterOf(name: string): string {
   const c = name[0]?.toUpperCase() ?? "#";

@@ -1,4 +1,7 @@
+import type { Metadata } from "next";
 import { HeadToHeadView } from "@/components/head-to-head-view";
+
+export const metadata: Metadata = { title: "Head-to-Head Stomps" };
 
 export default function HeadToHeadPage() {
   return (

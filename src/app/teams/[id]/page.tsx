@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { getTeamProfile } from "@/lib/queries/team-profile";
@@ -13,6 +14,14 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatDate, formatPercent, formatNumber, countryFlag } from "@/lib/format";
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const { id: idParam } = await params;
+  const id = Number(idParam);
+  if (!Number.isInteger(id)) return {};
+  const team = await getTeamProfile(id);
+  return { title: team ? team.name : "Team" };
+}
 
 export default async function TeamProfilePage({ params }: { params: Promise<{ id: string }> }) {
   const { id: idParam } = await params;

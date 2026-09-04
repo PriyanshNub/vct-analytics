@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { getPlayerProfile } from "@/lib/queries/player-profile";
@@ -15,6 +16,14 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatDate, formatDecimal, formatNumber, formatPercent, countryFlag } from "@/lib/format";
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const { id: idParam } = await params;
+  const id = Number(idParam);
+  if (!Number.isInteger(id)) return {};
+  const profile = await getPlayerProfile(id);
+  return { title: profile ? profile.handle : "Player" };
+}
 
 export default async function PlayerProfilePage({ params }: { params: Promise<{ id: string }> }) {
   const { id: idParam } = await params;

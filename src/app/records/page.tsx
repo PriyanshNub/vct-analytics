@@ -1,4 +1,7 @@
+import type { Metadata } from "next";
 import { KillRecordsView } from "@/components/kill-records-view";
+
+export const metadata: Metadata = { title: "Kill Records" };
 
 export default function RecordsPage() {
   return (

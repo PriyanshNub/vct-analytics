@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { prisma } from "@/lib/db";
 import { gated, gatedAverage } from "@/lib/gating";
 import { roleForAgent } from "@/lib/agent-roles";
@@ -18,7 +19,7 @@ type RecentMatchRow = {
  * for an unknown id; the API route turns that into its 404 JSON contract,
  * the page calls notFound().
  */
-export async function getPlayerProfile(id: number) {
+export const getPlayerProfile = cache(async function getPlayerProfile(id: number) {
   const player = await prisma.player.findUnique({ where: { id } });
   if (!player) return null;
 
@@ -161,6 +162,6 @@ export async function getPlayerProfile(id: number) {
       history: glickoHistory,
     },
   };
-}
+});
 
 export type PlayerProfile = NonNullable<Awaited<ReturnType<typeof getPlayerProfile>>>;
