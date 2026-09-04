@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { Prisma } from "@/generated/prisma/client";
 import { handleApiRoute } from "@/lib/api-response";
 import { paginationSchema, yearSchema, regionSchema, sortDirSchema, parseParams, ValidationError } from "@/lib/validation";
+import { regionFilterSql, yearFilterSql } from "@/lib/sql-filters";
 
 const viewSchema = z.enum(["totals", "per_map", "per_series", "per_round"]).default("totals");
 const statsetSchema = z.enum(["standard", "multi_clutch", "advanced"]).default("standard");
@@ -35,6 +36,7 @@ const SORTABLE_COLUMNS: Record<string, string> = {
   mpr: "mpr",
   fk: "fk",
   fd: "fd",
+  op: "op",
   twoK: "two_k",
   threeK: "three_k",
   fourK: "four_k",
@@ -67,6 +69,7 @@ type StatsRow = {
   mpr: number | null;
   fk: bigint | null;
   fd: bigint | null;
+  op: bigint | null;
   twoK: bigint | null;
   threeK: bigint | null;
   fourK: bigint | null;
@@ -93,13 +96,31 @@ export async function GET(req: NextRequest) {
     }
     const offset = (q.page - 1) * q.pageSize;
 
-    const yearFilter = q.year
-      ? Prisma.sql`AND EXTRACT(YEAR FROM m."utcTimestamp") = ${q.year}`
-      : Prisma.empty;
-    const regionFilter = q.region ? Prisma.sql`AND m.region = ${q.region}` : Prisma.empty;
+    const yearFilter = yearFilterSql(q.year);
+    const regionFilter = regionFilterSql(q.region);
     const orderDir = q.sortDir === "asc" ? Prisma.raw("ASC") : Prisma.raw("DESC");
 
+    // Operator kills live in kill_matrix, not player_map. kill_matrix
+    // stores exactly one row per (rowPlayer, colPlayer) pair per map, not
+    // two — "opKills" is rowPlayer's op kills on colPlayer, and
+    // "opDeaths" in that same row is colPlayer's op kills on rowPlayer
+    // (the reciprocal direction, encoded in the same row rather than a
+    // separate one). A player is rowPlayer for every row on a map, or
+    // colPlayer for every row, never both — so their op kills that map
+    // come from opKills when they're the row side, or opDeaths when
+    // they're the col side. Missing this cost roughly half their true OP
+    // total in an earlier version of this query (caught by comparing
+    // against the reference site's displayed value for a real player).
     const rows = await prisma.$queryRaw<StatsRow[]>`
+      WITH op_by_map AS (
+        SELECT "matchId", "gameId", "rowPlayerId" AS "playerId", SUM("opKills") AS op_kills
+        FROM kill_matrix
+        GROUP BY "matchId", "gameId", "rowPlayerId"
+        UNION ALL
+        SELECT "matchId", "gameId", "colPlayerId" AS "playerId", SUM("opDeaths") AS op_kills
+        FROM kill_matrix
+        GROUP BY "matchId", "gameId", "colPlayerId"
+      )
       SELECT
         p.id, p.handle, p.country,
         p."currentGlickoRating", p."currentGlickoRD",
@@ -118,6 +139,7 @@ export async function GET(req: NextRequest) {
         AVG(pm."mprAll") FILTER (WHERE mp."performanceAvailable") AS mpr,
         SUM(pm."fkAll") FILTER (WHERE mp."performanceAvailable")::bigint AS fk,
         SUM(pm."fdAll") FILTER (WHERE mp."performanceAvailable")::bigint AS fd,
+        SUM(op."op_kills") FILTER (WHERE mp."performanceAvailable")::bigint AS op,
         SUM(pm."twoK") FILTER (WHERE mp."performanceAvailable")::bigint AS "twoK",
         SUM(pm."threeK") FILTER (WHERE mp."performanceAvailable")::bigint AS "threeK",
         SUM(pm."fourK") FILTER (WHERE mp."performanceAvailable")::bigint AS "fourK",
@@ -133,6 +155,7 @@ export async function GET(req: NextRequest) {
       JOIN player_map pm ON pm."playerId" = p.id
       JOIN maps mp ON pm."matchId" = mp."matchId" AND pm."gameId" = mp."gameId"
       JOIN matches m ON pm."matchId" = m.id
+      LEFT JOIN op_by_map op ON op."matchId" = pm."matchId" AND op."gameId" = pm."gameId" AND op."playerId" = pm."playerId"
       WHERE 1=1 ${yearFilter} ${regionFilter}
       GROUP BY p.id, p.handle, p.country
       HAVING COUNT(*) >= ${q.minMaps}
@@ -189,6 +212,9 @@ export async function GET(req: NextRequest) {
       };
 
       const standard = {
+        fk: countable(r.fk, divisor, perfMaps > 0),
+        fd: countable(r.fd, divisor, perfMaps > 0),
+        op: countable(r.op, divisor, perfMaps > 0),
         acs: rateGated(r.acs, perfMaps, maps),
         adr: rateGated(r.adr, perfMaps, maps),
         kast: rateGated(r.kast, perfMaps, maps),
@@ -209,8 +235,6 @@ export async function GET(req: NextRequest) {
       };
 
       const advanced = {
-        fk: countable(r.fk, divisor, perfMaps > 0),
-        fd: countable(r.fd, divisor, perfMaps > 0),
         econ: rateGated(r.econ, econMaps, maps),
         mpr: rateGated(r.mpr, perfMaps, maps),
         glicko: {

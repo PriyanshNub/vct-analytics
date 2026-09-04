@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { Prisma } from "@/generated/prisma/client";
 import { handleApiRoute } from "@/lib/api-response";
 import { yearSchema, regionSchema, parseParams } from "@/lib/validation";
+import { regionFilterSql, yearFilterSql } from "@/lib/sql-filters";
 
 const querySchema = z.object({
   scope: z.enum(["map", "series"]).default("map"),
@@ -24,6 +25,7 @@ type MapRecordRow = {
   event: string | null;
   utcTimestamp: Date | null;
   kills: number;
+  deaths: number | null;
 };
 
 type SeriesRecordRow = {
@@ -35,14 +37,15 @@ type SeriesRecordRow = {
   event: string | null;
   utcTimestamp: Date | null;
   kills: bigint;
+  deaths: bigint | null;
 };
 
 export async function GET(req: NextRequest) {
   return handleApiRoute(async () => {
     const q = parseParams(querySchema, req.nextUrl.searchParams);
     const dir = q.sort === "most" ? Prisma.raw("DESC") : Prisma.raw("ASC");
-    const yearFilter = q.year ? Prisma.sql`AND EXTRACT(YEAR FROM m."utcTimestamp") = ${q.year}` : Prisma.empty;
-    const regionFilter = q.region ? Prisma.sql`AND m.region = ${q.region}` : Prisma.empty;
+    const yearFilter = yearFilterSql(q.year);
+    const regionFilter = regionFilterSql(q.region);
 
     if (q.scope === "map") {
       const rows = await prisma.$queryRaw<MapRecordRow[]>`
@@ -50,7 +53,7 @@ export async function GET(req: NextRequest) {
           pm."playerId", p.handle, pm."teamId", t.name AS "teamName",
           opp.name AS "opponentTeamName",
           pm."matchId", mp."mapName", m.event, m."utcTimestamp",
-          pm."killsAll" AS kills
+          pm."killsAll" AS kills, pm."deathsAll" AS deaths
         FROM player_map pm
         JOIN players p ON pm."playerId" = p.id
         JOIN maps mp ON pm."matchId" = mp."matchId" AND pm."gameId" = mp."gameId"
@@ -73,6 +76,7 @@ export async function GET(req: NextRequest) {
           event: r.event,
           date: r.utcTimestamp,
           kills: r.kills,
+          deaths: r.deaths,
         })),
       });
     }
@@ -81,7 +85,8 @@ export async function GET(req: NextRequest) {
       SELECT
         pm."playerId", p.handle, pm."teamId", t.name AS "teamName",
         pm."matchId", m.event, m."utcTimestamp",
-        SUM(pm."killsAll")::bigint AS kills
+        SUM(pm."killsAll")::bigint AS kills,
+        SUM(pm."deathsAll")::bigint AS deaths
       FROM player_map pm
       JOIN players p ON pm."playerId" = p.id
       JOIN matches m ON pm."matchId" = m.id
@@ -101,6 +106,7 @@ export async function GET(req: NextRequest) {
         event: r.event,
         date: r.utcTimestamp,
         kills: Number(r.kills),
+        deaths: r.deaths !== null ? Number(r.deaths) : null,
       })),
     });
   });

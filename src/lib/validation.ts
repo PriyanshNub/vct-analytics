@@ -17,7 +17,11 @@ export const letterSchema = z
 
 export const yearSchema = z.coerce.number().int().min(2021).max(2100).optional();
 
-export const regionSchema = z.enum(["Americas", "Pacific", "EMEA", "China"]).optional();
+// "International" isn't a literal value in matches.region — international
+// events store region = NULL (confirmed during original data inspection).
+// Each route translates "International" to `region IS NULL` in its SQL;
+// see regionFilterSql below for the one shared implementation of that.
+export const regionSchema = z.enum(["Americas", "Pacific", "EMEA", "China", "International"]).optional();
 
 export const sortDirSchema = z.enum(["asc", "desc"]).default("desc");
 

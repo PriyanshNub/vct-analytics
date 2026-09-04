@@ -4,13 +4,25 @@ import { prisma } from "@/lib/db";
 import { Prisma } from "@/generated/prisma/client";
 import { handleApiRoute } from "@/lib/api-response";
 import { yearSchema, regionSchema, parseParams } from "@/lib/validation";
+import { regionFilterSql, yearFilterSql } from "@/lib/sql-filters";
 
 const querySchema = z.object({
   type: z.enum(["longest_map", "longest_series", "dominance"]).default("longest_map"),
+  sort: z.enum(["most", "fewest"]).default("most"),
   year: yearSchema,
   region: regionSchema,
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
+
+// Valorant overtime is win-by-2 starting once both teams reach 12: a plain
+// 13-12 regulation finish is structurally impossible (the match would
+// already have ended before round 24 if either side reached 13 first), so
+// any map beyond 24 rounds is genuine overtime, added in pairs (25-26,
+// 27-28, ...). Cross-checked against the reference site's own displayed
+// numbers (not just its prose, which loosely says "25") — e.g. a 48-round
+// map shows "+24" OT there, i.e. rounds - 24, confirmed across every
+// visible example.
+const REGULATION_ROUNDS = 24;
 
 type LongestMapRow = {
   matchId: string;
@@ -39,8 +51,9 @@ type LongestSeriesRow = {
 export async function GET(req: NextRequest) {
   return handleApiRoute(async () => {
     const q = parseParams(querySchema, req.nextUrl.searchParams);
-    const yearFilter = q.year ? Prisma.sql`AND EXTRACT(YEAR FROM m."utcTimestamp") = ${q.year}` : Prisma.empty;
-    const regionFilter = q.region ? Prisma.sql`AND m.region = ${q.region}` : Prisma.empty;
+    const yearFilter = yearFilterSql(q.year);
+    const regionFilter = regionFilterSql(q.region);
+    const dir = q.sort === "most" ? Prisma.raw("DESC") : Prisma.raw("ASC");
 
     if (q.type === "longest_series") {
       const rows = await prisma.$queryRaw<LongestSeriesRow[]>`
@@ -55,7 +68,7 @@ export async function GET(req: NextRequest) {
         LEFT JOIN teams t1 ON t1.id = m."team1Id"
         WHERE mp."score0" IS NOT NULL AND mp."score1" IS NOT NULL ${yearFilter} ${regionFilter}
         GROUP BY m.id, m.event, m."utcTimestamp", t0.name, t1.name
-        ORDER BY "totalRounds" DESC
+        ORDER BY "totalRounds" ${dir}
         LIMIT ${q.limit}
       `;
       return NextResponse.json({
@@ -77,7 +90,10 @@ export async function GET(req: NextRequest) {
     // captures "longest" faithfully without a text-parsing risk; duration
     // is still returned for display. dominance sorts by round
     // differential instead.
-    const orderBy = q.type === "dominance" ? Prisma.raw(`ABS(mp."score0" - mp."score1") DESC`) : Prisma.raw(`(mp."score0" + mp."score1") DESC`);
+    const orderBy =
+      q.type === "dominance"
+        ? Prisma.sql`ABS(mp."score0" - mp."score1") ${dir}`
+        : Prisma.sql`(mp."score0" + mp."score1") ${dir}`;
 
     const rows = await prisma.$queryRaw<LongestMapRow[]>`
       SELECT
@@ -104,6 +120,7 @@ export async function GET(req: NextRequest) {
         mapName: r.mapName,
         duration: r.duration,
         rounds: r.rounds,
+        overtimeRounds: r.rounds > REGULATION_ROUNDS ? r.rounds - REGULATION_ROUNDS : 0,
         event: r.event,
         date: r.utcTimestamp,
         team0: r.team0Name,
