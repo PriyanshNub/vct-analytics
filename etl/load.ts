@@ -407,6 +407,18 @@ async function main() {
         // -------------------------------------------------------------
         // 4. Recompute PlayerTeamStint (gaps-and-islands over resolved
         //    teamId per player, ordered by match date)
+        //
+        //    IMPORTANT: every map within one series shares the same
+        //    matches.utcTimestamp (it's match-level, not per-map), so
+        //    ORDER BY ts alone is full of ties. Postgres does NOT
+        //    guarantee two separate ROW_NUMBER() window functions break
+        //    ties the same way unless the ORDER BY is a full total order
+        //    — without a secondary key, rn and rn_team could tie-break
+        //    inconsistently and fragment one real stint into many
+        //    spurious single-map "islands" (found via a duplicated-roster
+        //    bug in /api/teams/[id] — e.g. one player showing 3 rows for
+        //    the same team). Adding matchId+gameId as a secondary sort
+        //    key makes both window functions see an identical ordering.
         // -------------------------------------------------------------
         await tx.$executeRawUnsafe(`
           INSERT INTO player_team_stints ("playerId", "teamId", "startDate", "endDate", "mapsPlayed")
@@ -418,8 +430,8 @@ async function main() {
                 pm."playerId",
                 pm."teamId",
                 m."utcTimestamp" AS ts,
-                ROW_NUMBER() OVER (PARTITION BY pm."playerId" ORDER BY m."utcTimestamp") AS rn,
-                ROW_NUMBER() OVER (PARTITION BY pm."playerId", pm."teamId" ORDER BY m."utcTimestamp") AS rn_team
+                ROW_NUMBER() OVER (PARTITION BY pm."playerId" ORDER BY m."utcTimestamp", pm."matchId", pm."gameId") AS rn,
+                ROW_NUMBER() OVER (PARTITION BY pm."playerId", pm."teamId" ORDER BY m."utcTimestamp", pm."matchId", pm."gameId") AS rn_team
               FROM player_map pm
               JOIN matches m ON pm."matchId" = m.id
               WHERE pm."teamId" IS NOT NULL AND m."utcTimestamp" IS NOT NULL
