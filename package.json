@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "etl": "tsx etl/load.ts"
+    "etl": "tsx etl/load.ts",
+    "mpr": "tsx etl/compute-mpr.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",
