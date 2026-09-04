@@ -1,9 +1,9 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
+import { FilterRow, Pill } from "@/components/filter-pill";
 
-const YEARS = [2021, 2022, 2023, 2024, 2025, 2026];
-const REGIONS = ["Americas", "EMEA", "Pacific", "China", "International"] as const;
+export const YEARS = [2021, 2022, 2023, 2024, 2025, 2026];
+export const REGIONS = ["Americas", "EMEA", "Pacific", "China", "International"] as const;
 
 /**
  * The YEAR/REGION/SORT filter panel shared by /maps and /records. Single
@@ -58,22 +58,5 @@ export function RecordFilters({
         </FilterRow>
       )}
     </div>
-  );
-}
-
-function FilterRow({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <span className="w-16 shrink-0 text-xs font-semibold uppercase text-muted-foreground">{label}</span>
-      <div className="flex flex-wrap gap-1.5">{children}</div>
-    </div>
-  );
-}
-
-function Pill({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <Button size="sm" variant={active ? "default" : "outline"} onClick={onClick}>
-      {children}
-    </Button>
   );
 }

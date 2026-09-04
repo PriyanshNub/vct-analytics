@@ -19,12 +19,26 @@ import {
 } from "@/components/ui/table";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { FilterRow, Pill } from "@/components/filter-pill";
+import { YEARS, REGIONS } from "@/components/record-filters";
 import { StatCell } from "@/components/stat-cell";
+import { AGENT_ROLES } from "@/lib/agent-roles";
 import { formatDecimal, formatNumber, countryFlag } from "@/lib/format";
 
 type Gated = { value: number | null; available: boolean; mapsCounted?: number; mapsTotal?: number };
 type View = "totals" | "per_map" | "per_series" | "per_round";
 type Statset = "standard" | "multi_clutch" | "advanced";
+type Show = "players" | "teams";
+type Side = "both" | "atk" | "def";
+type Role = "Duelist" | "Initiator" | "Controller" | "Sentinel";
+
+const ROLES: Role[] = ["Duelist", "Initiator", "Controller", "Sentinel"];
+const AGENTS = Object.keys(AGENT_ROLES).sort();
+const SIDES: { value: Side; label: string }[] = [
+  { value: "both", label: "Both" },
+  { value: "atk", label: "Attack" },
+  { value: "def", label: "Defense" },
+];
 
 type Row = {
   id: number;
@@ -86,7 +100,7 @@ function statCol(key: keyof Row, label: string, format: (v: number | null) => st
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function buildColumns(statset: Statset): ColumnDef<Row, any>[] {
+function buildColumns(statset: Statset, show: Show): ColumnDef<Row, any>[] {
   const base = [
     colHelper.display({
       id: "rank",
@@ -94,10 +108,14 @@ function buildColumns(statset: Statset): ColumnDef<Row, any>[] {
       cell: (info) => info.row.index + 1,
     }),
     colHelper.accessor("handle", {
-      header: "Player",
+      header: show === "teams" ? "Team" : "Player",
       cell: (info) => (
-        <Link href={`/players/${info.row.original.id}`} className="font-medium text-primary hover:underline">
-          {countryFlag(info.row.original.country)} {info.getValue()}
+        <Link
+          href={show === "teams" ? `/teams/${info.row.original.id}` : `/players/${info.row.original.id}`}
+          className="font-medium text-primary hover:underline"
+        >
+          {show === "players" && `${countryFlag(info.row.original.country)} `}
+          {info.getValue()}
         </Link>
       ),
     }),
@@ -139,7 +157,9 @@ function buildColumns(statset: Statset): ColumnDef<Row, any>[] {
   }
 
   // advanced — MPR and Glicko labeled distinctly, never confused with the
-  // source `rating` column.
+  // source `rating` column. Glicko is a player-only rating (no team-level
+  // concept in this project) — omitted entirely in Teams mode rather than
+  // shown as a column of permanent "—"s.
   return [
     ...base,
     statCol("fk", "FK", intFmt),
@@ -153,29 +173,41 @@ function buildColumns(statset: Statset): ColumnDef<Row, any>[] {
       header: "MPR",
       cell: (info) => <StatCell stat={info.row.original.mpr} format={(v) => formatDecimal(Number(v), 3)} />,
     }),
-    colHelper.accessor((row) => row.glicko?.rating ?? null, {
-      id: "glickoRating",
-      header: "Glicko",
-      cell: (info) => {
-        const g = info.row.original.glicko;
-        if (!g || !g.available || g.rating === null) return <span className="text-muted-foreground">—</span>;
-        return (
-          <span>
-            {formatDecimal(g.rating, 0)}{" "}
-            <span className="text-xs text-muted-foreground">±{formatDecimal(g.rd ?? 0, 0)}</span>
-          </span>
-        );
-      },
-    }),
+    ...(show === "players"
+      ? [
+          colHelper.accessor((row) => row.glicko?.rating ?? null, {
+            id: "glickoRating",
+            header: "Glicko",
+            cell: (info) => {
+              const g = info.row.original.glicko;
+              if (!g || !g.available || g.rating === null) return <span className="text-muted-foreground">—</span>;
+              return (
+                <span>
+                  {formatDecimal(g.rating, 0)}{" "}
+                  <span className="text-xs text-muted-foreground">±{formatDecimal(g.rd ?? 0, 0)}</span>
+                </span>
+              );
+            },
+          }),
+        ]
+      : []),
   ];
 }
 
 export function StatsTable() {
   const [view, setView] = useState<View>("totals");
   const [statset, setStatset] = useState<Statset>("standard");
+  const [show, setShow] = useState<Show>("players");
   const [minMaps, setMinMaps] = useState(50);
   const [sortBy, setSortBy] = useState("rating");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [active, setActive] = useState(false);
+  const [year, setYear] = useState<number | null>(null);
+  const [region, setRegion] = useState<string | null>(null);
+  const [role, setRole] = useState<Role | null>(null);
+  const [agent, setAgent] = useState<string | null>(null);
+  const [side, setSide] = useState<Side>("both");
   const [rows, setRows] = useState<Row[]>([]);
   const [total, setTotal] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -184,11 +216,18 @@ export function StatsTable() {
     const params = new URLSearchParams({
       view,
       statset,
+      show,
       minMaps: String(minMaps),
       sortBy,
       sortDir,
+      side,
       pageSize: "100",
     });
+    if (active) params.set("active", "true");
+    if (year) params.set("year", String(year));
+    if (region) params.set("region", region);
+    if (role) params.set("role", role);
+    if (agent) params.set("agent", agent);
     setLoading(true);
     fetch(`/api/stats?${params}`)
       .then((r) => r.json())
@@ -197,11 +236,11 @@ export function StatsTable() {
         setTotal(data.pagination?.total ?? data.players?.length ?? null);
       })
       .finally(() => setLoading(false));
-  }, [view, statset, minMaps, sortBy, sortDir]);
+  }, [view, statset, show, minMaps, sortBy, sortDir, active, year, region, role, agent, side]);
 
-  // sortBy must be a column this statset actually shows — reset to a safe
-  // default when switching statsets rather than sending a stale sortBy
-  // the API would 400 on.
+  // sortBy must be a column this statset/show combo actually shows — reset
+  // to a safe default when switching rather than sending a stale sortBy the
+  // API would 400 on.
   useEffect(() => {
     if (statset === "multi_clutch" && !["maps", "twoK", "threeK", "fourK", "fiveK"].includes(sortBy)) {
       setSortBy("twoK");
@@ -211,7 +250,12 @@ export function StatsTable() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [statset]);
 
-  const columns = useMemo(() => buildColumns(statset), [statset]);
+  useEffect(() => {
+    if (show === "teams" && sortBy === "glickoRating") setSortBy("rating");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [show]);
+
+  const columns = useMemo(() => buildColumns(statset, show), [statset, show]);
   const table = useReactTable({ data: rows, columns, getCoreRowModel: getCoreRowModel() });
 
   function onSort(columnId: string) {
@@ -269,9 +313,73 @@ export function StatsTable() {
           />
         </div>
         {total !== null && (
-          <span className="text-sm text-muted-foreground">{formatNumber(total)} players</span>
+          <span className="text-sm text-muted-foreground">
+            {formatNumber(total)} {show}
+          </span>
         )}
+        <Button size="sm" variant="outline" className="ml-auto" onClick={() => setFiltersOpen((o) => !o)}>
+          {filtersOpen ? "Hide filters" : "Show filters"}
+        </Button>
       </div>
+
+      {filtersOpen && (
+        <div className="space-y-3 rounded-md border p-4">
+          <FilterRow label="Show">
+            <Pill active={show === "players"} onClick={() => setShow("players")}>
+              Players
+            </Pill>
+            <Pill active={show === "teams"} onClick={() => setShow("teams")}>
+              Teams
+            </Pill>
+            <span className="mx-2 h-4 w-px bg-border" />
+            <Pill active={active} onClick={() => setActive((a) => !a)}>
+              Active (last 12 mo)
+            </Pill>
+          </FilterRow>
+          <FilterRow label="Season">
+            {YEARS.map((y) => (
+              <Pill key={y} active={year === y} onClick={() => setYear(year === y ? null : y)}>
+                {y}
+              </Pill>
+            ))}
+          </FilterRow>
+          <FilterRow label="Region">
+            {REGIONS.map((r) => (
+              <Pill key={r} active={region === r} onClick={() => setRegion(region === r ? null : r)}>
+                {r}
+              </Pill>
+            ))}
+          </FilterRow>
+          <FilterRow label="Role">
+            {ROLES.map((r) => (
+              <Pill key={r} active={role === r} onClick={() => setRole(role === r ? null : r)}>
+                {r}
+              </Pill>
+            ))}
+          </FilterRow>
+          <FilterRow label="Agent">
+            <select
+              value={agent ?? ""}
+              onChange={(e) => setAgent(e.target.value || null)}
+              className="h-8 rounded-md border bg-background px-2 text-sm capitalize"
+            >
+              <option value="">All agents</option>
+              {AGENTS.map((a) => (
+                <option key={a} value={a} className="capitalize">
+                  {a}
+                </option>
+              ))}
+            </select>
+          </FilterRow>
+          <FilterRow label="Side">
+            {SIDES.map((s) => (
+              <Pill key={s.value} active={side === s.value} onClick={() => setSide(s.value)}>
+                {s.label}
+              </Pill>
+            ))}
+          </FilterRow>
+        </div>
+      )}
 
       <div className="overflow-x-auto rounded-md border">
         <Table>
