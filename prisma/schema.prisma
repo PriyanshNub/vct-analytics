@@ -1,0 +1,293 @@
+// vct-analytics — Prisma schema
+// Mirrors PLANNING.md §1 (approved). Source: vct-e6a3b39d.duckdb (8 tables),
+// downloaded from vct-reference.com, loaded read-only via /etl. This schema
+// is never used to write back into that file — Postgres is the only writable
+// store for this project's own data (raw mirror + derived MPR/Glicko tables).
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------------------------------------------------------------------
+// Source-mirrored tables (1:1 with the 8 DuckDB tables, camelCased)
+// ---------------------------------------------------------------------------
+
+model Player {
+  id         Int     @id // source player_id
+  handle     String // source player_name
+  country    String?
+  sourceUrl  String? // source player_url
+
+  mapStats      PlayerMapStat[]
+  killsAsRow    KillMatrixEntry[]     @relation("rowPlayer")
+  killsAsCol    KillMatrixEntry[]     @relation("colPlayer")
+  notables      NotableEvent[]
+  glickoHistory GlickoRatingHistory[]
+  teamStints    PlayerTeamStint[]
+
+  // Cached "current" Glicko snapshot, written by the C++ rating engine
+  // (Phase 1, later prompt) so leaderboards don't need a per-request
+  // DISTINCT ON over GlickoRatingHistory.
+  currentGlickoRating     Float?
+  currentGlickoRD         Float?
+  currentGlickoVolatility Float?
+  glickoUpdatedAt         DateTime?
+
+  @@index([handle])
+  @@map("players")
+}
+
+model Team {
+  id        Int     @id // source team_id
+  name      String
+  country   String?
+  sourceUrl String?
+
+  homeMatches Match[]           @relation("team0")
+  awayMatches Match[]           @relation("team1")
+  stints      PlayerTeamStint[]
+  mapStats    PlayerMapStat[]
+
+  @@index([name])
+  @@map("teams")
+}
+
+model Match {
+  id                 String    @id // source match_id (string, kept as-is)
+  sourceUrl          String?
+  event              String?
+  eventId            Int?
+  eventSlug          String?
+  seriesText         String?
+  seriesStage        String?
+  seriesRound        String?
+  dateText           String?
+  tsEt               String?
+  utcTimestamp       DateTime?
+  patch              String?
+  team0Id            Int?
+  team1Id            Int?
+  score0             Int?
+  score1             Int?
+  status             String?
+  listingStatus      String? // "Completed" | "Upcoming" | ...
+  format             String?
+  veto               String[]
+  fetchedOverview    Boolean?
+  fetchedPerformance Boolean?
+  fetchedEconomy     Boolean?
+  isInternational    Boolean?
+  region             String? // null for international events
+  isShowmatch        Boolean?
+
+  team0 Team? @relation("team0", fields: [team0Id], references: [id])
+  team1 Team? @relation("team1", fields: [team1Id], references: [id])
+  maps  Map[]
+
+  @@index([eventId])
+  @@index([utcTimestamp])
+  @@index([region])
+  @@index([team0Id])
+  @@index([team1Id])
+  @@map("matches")
+}
+
+model Map {
+  matchId               String
+  gameId                String
+  mapName                String?
+  pickedByTeam          Int? // 0/1 side index, or null (decider)
+  duration              String?
+  score0                Int?
+  score1                Int?
+  performanceAvailable  Boolean
+  economyAvailable      Boolean
+
+  match       Match             @relation(fields: [matchId], references: [id])
+  rounds      Round[]
+  playerStats PlayerMapStat[]
+  killMatrix  KillMatrixEntry[]
+  notables    NotableEvent[]
+
+  @@id([matchId, gameId])
+  @@index([performanceAvailable])
+  @@index([economyAvailable])
+  @@map("maps")
+}
+
+model Round {
+  matchId    String
+  gameId     String
+  roundNum   Int
+  winnerTeam Int?
+  side       String? // "attack" | "defense" — always present in source
+  outcome    String?
+  loadoutT0  Int? // null when economyAvailable = false
+  loadoutT1  Int?
+  bankT0     Int?
+  bankT1     Int?
+
+  map Map @relation(fields: [matchId, gameId], references: [matchId, gameId])
+
+  @@id([matchId, gameId, roundNum])
+  @@map("rounds")
+}
+
+model PlayerMapStat {
+  playerId Int
+  matchId  String
+  gameId   String
+  teamIdx  Int // 0/1 as in source — kept for traceability
+  teamId   Int? // resolved during ETL: teamIdx=0 -> Match.team0Id,
+  // teamIdx=1 -> Match.team1Id. Denormalized so team-filtered
+  // queries (/stats, /players, /records) don't need a join
+  // through Map -> Match every time.
+  agents   String[]
+
+  ratingAll Float?
+  ratingAtk Float?
+  ratingDef Float?
+  acsAll    Int?
+  acsAtk    Int?
+  acsDef    Int?
+  adrAll    Int?
+  adrAtk    Int?
+  adrDef    Int?
+  killsAll  Int?
+  killsAtk  Int?
+  killsDef  Int?
+  deathsAll Int?
+  deathsAtk Int?
+  deathsDef Int?
+  assistsAll Int?
+  assistsAtk Int?
+  assistsDef Int?
+  fkAll     Int?
+  fkAtk     Int?
+  fkDef     Int?
+  fdAll     Int?
+  fdAtk     Int?
+  fdDef     Int?
+  kastAll   Int?
+  kastAtk   Int?
+  kastDef   Int?
+  hsPctAll  Int?
+  hsPctAtk  Int?
+  hsPctDef  Int?
+
+  twoK   Int?
+  threeK Int?
+  fourK  Int?
+  fiveK  Int?
+
+  clutch1v1 Int?
+  clutch1v2 Int?
+  clutch1v3 Int?
+  clutch1v4 Int?
+  clutch1v5 Int?
+
+  econ    Int? // null when economyAvailable = false
+  plants  Int?
+  defuses Int?
+
+  // --- Layer 1: Match Performance Rating — computed, not from source ---
+  mprAll        Float?
+  mprAtk        Float?
+  mprDef        Float?
+  mprComputedAt DateTime?
+
+  player Player @relation(fields: [playerId], references: [id])
+  map    Map    @relation(fields: [matchId, gameId], references: [matchId, gameId])
+  team   Team?  @relation(fields: [teamId], references: [id])
+
+  @@id([playerId, matchId, gameId])
+  @@index([matchId, gameId, teamIdx])
+  @@index([teamId])
+  @@index([playerId, teamId])
+  @@index([ratingAll])
+  @@index([acsAll])
+  @@map("player_map")
+}
+
+model KillMatrixEntry {
+  matchId       String
+  gameId        String
+  rowPlayerId   Int
+  colPlayerId   Int
+  kills         Int?
+  deaths        Int?
+  opKills       Int?
+  opDeaths      Int?
+  fkKills       Int?
+  fkDeaths      Int?
+
+  map       Map    @relation(fields: [matchId, gameId], references: [matchId, gameId])
+  rowPlayer Player @relation("rowPlayer", fields: [rowPlayerId], references: [id])
+  colPlayer Player @relation("colPlayer", fields: [colPlayerId], references: [id])
+
+  @@id([matchId, gameId, rowPlayerId, colPlayerId])
+  @@index([rowPlayerId])
+  @@index([colPlayerId])
+  @@map("kill_matrix")
+}
+
+model NotableEvent {
+  id            Int    @id @default(autoincrement()) // source has no natural PK
+  playerId      Int
+  matchId       String
+  gameId        String
+  playerTeamIdx Int?
+  statType      String // two_k | three_k | four_k | five_k | clutch_1v1..1v5
+  roundNum      Int?
+  opponents     Json // [{name, agent}] — display-only, source STRUCT list
+
+  player Player @relation(fields: [playerId], references: [id])
+  map    Map    @relation(fields: [matchId, gameId], references: [matchId, gameId])
+
+  @@index([playerId, statType])
+  @@index([matchId, gameId])
+  @@map("notables")
+}
+
+// ---------------------------------------------------------------------------
+// Derived tables — built by ETL/batch jobs, no 1:1 source table
+// ---------------------------------------------------------------------------
+
+model PlayerTeamStint {
+  id         Int      @id @default(autoincrement())
+  playerId   Int
+  teamId     Int
+  startDate  DateTime
+  endDate    DateTime
+  mapsPlayed Int
+
+  player Player @relation(fields: [playerId], references: [id])
+  team   Team   @relation(fields: [teamId], references: [id])
+
+  @@index([playerId])
+  @@index([teamId])
+  @@map("player_team_stints")
+}
+
+model GlickoRatingHistory {
+  id               Int      @id @default(autoincrement())
+  playerId         Int
+  ratingPeriodEnd  DateTime // one rating period = one event (see PLANNING.md §2)
+  rating           Float
+  ratingDeviation  Float
+  volatility       Float
+  mapsInPeriod     Int
+  usedMprWeighting Boolean // false = fell back to win/loss weighting
+  // for this period because Layer 1 (MPR) coverage
+  // was incomplete (performance_available gaps)
+
+  player Player @relation(fields: [playerId], references: [id])
+
+  @@index([playerId, ratingPeriodEnd])
+  @@map("glicko_rating_history")
+}
