@@ -25,9 +25,11 @@ export function RecordFilters({
   onYearChange: (y: number | null) => void;
   region: string | null;
   onRegionChange: (r: string | null) => void;
-  sort: "most" | "fewest";
-  onSortChange: (s: "most" | "fewest") => void;
-  sortLabels: [string, string];
+  /** Omit (along with onSortChange/sortLabels) when the page has its own
+   *  ranking toggle elsewhere — e.g. Head-to-Head's Rank By control. */
+  sort?: "most" | "fewest";
+  onSortChange?: (s: "most" | "fewest") => void;
+  sortLabels?: [string, string];
 }) {
   return (
     <div className="space-y-3 rounded-md border p-4">
@@ -45,14 +47,16 @@ export function RecordFilters({
           </Pill>
         ))}
       </FilterRow>
-      <FilterRow label="Sort">
-        <Pill active={sort === "most"} onClick={() => onSortChange("most")}>
-          {sortLabels[0]}
-        </Pill>
-        <Pill active={sort === "fewest"} onClick={() => onSortChange("fewest")}>
-          {sortLabels[1]}
-        </Pill>
-      </FilterRow>
+      {sort && onSortChange && sortLabels && (
+        <FilterRow label="Sort">
+          <Pill active={sort === "most"} onClick={() => onSortChange("most")}>
+            {sortLabels[0]}
+          </Pill>
+          <Pill active={sort === "fewest"} onClick={() => onSortChange("fewest")}>
+            {sortLabels[1]}
+          </Pill>
+        </FilterRow>
+      )}
     </div>
   );
 }
