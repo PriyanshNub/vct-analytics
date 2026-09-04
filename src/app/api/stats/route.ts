@@ -20,7 +20,11 @@ const querySchema = paginationSchema.extend({
 });
 
 // Column allowlist (query alias -> SQL column), validated before any
-// interpolation. Never build ORDER BY from a raw client string.
+// interpolation. Never build ORDER BY from a raw client string. Values
+// must match this query's actual output aliases exactly — several of
+// these are camelCase and therefore need quoting (Postgres folds an
+// unquoted identifier to lowercase, so an unquoted "hs_pct"/"two_k"
+// etc. doesn't resolve to the real "hsPct"/"twoK" alias and 500s).
 const SORTABLE_COLUMNS: Record<string, string> = {
   maps: "maps",
   rounds: "rounds",
@@ -32,23 +36,36 @@ const SORTABLE_COLUMNS: Record<string, string> = {
   adr: "adr",
   kast: "kast",
   rating: "rating",
-  hsPct: "hs_pct",
+  hsPct: '"hsPct"',
   mpr: "mpr",
   fk: "fk",
   fd: "fd",
   op: "op",
-  twoK: "two_k",
-  threeK: "three_k",
-  fourK: "four_k",
-  fiveK: "five_k",
-  clutch1v1: "clutch_1v1",
-  clutch1v2: "clutch_1v2",
-  clutch1v3: "clutch_1v3",
-  clutch1v4: "clutch_1v4",
-  clutch1v5: "clutch_1v5",
+  twoK: '"twoK"',
+  threeK: '"threeK"',
+  fourK: '"fourK"',
+  fiveK: '"fiveK"',
+  clutch1v1: "clutch1v1",
+  clutch1v2: "clutch1v2",
+  clutch1v3: "clutch1v3",
+  clutch1v4: "clutch1v4",
+  clutch1v5: "clutch1v5",
   econ: "econ",
-  glickoRating: "\"currentGlickoRating\"",
+  glickoRating: '"currentGlickoRating"',
 };
+
+// Countable stats (as opposed to rate stats like ACS/KAST/Rating, which
+// stay map-weighted averages regardless of view — see the comment by
+// `divisorFor` below) are divided by maps/series/rounds when the view
+// isn't "totals". Sorting has to divide too, or "Per Series" sorted by
+// kills just re-shows the Totals order with different numbers in the
+// column — the SQL LIMIT/OFFSET happens before the JS-side division, so
+// the ORDER BY itself must apply the same divisor.
+const COUNTABLE_SORT_COLUMNS = new Set([
+  "kills", "deaths", "assists", "fk", "fd", "op",
+  "twoK", "threeK", "fourK", "fiveK",
+  "clutch1v1", "clutch1v2", "clutch1v3", "clutch1v4", "clutch1v5",
+]);
 
 type StatsRow = {
   id: number;
@@ -96,6 +113,13 @@ export async function GET(req: NextRequest) {
     }
     const offset = (q.page - 1) * q.pageSize;
 
+    const divisorColumn =
+      q.view === "per_map" ? "maps" : q.view === "per_series" ? "series" : q.view === "per_round" ? "rounds" : null;
+    const orderExpr =
+      divisorColumn && COUNTABLE_SORT_COLUMNS.has(q.sortBy)
+        ? Prisma.raw(`(${sortColumn}::float8 / NULLIF(${divisorColumn}, 0))`)
+        : Prisma.raw(sortColumn);
+
     const yearFilter = yearFilterSql(q.year);
     const regionFilter = regionFilterSql(q.region);
     const orderDir = q.sortDir === "asc" ? Prisma.raw("ASC") : Prisma.raw("DESC");
@@ -111,6 +135,13 @@ export async function GET(req: NextRequest) {
     // they're the col side. Missing this cost roughly half their true OP
     // total in an earlier version of this query (caught by comparing
     // against the reference site's displayed value for a real player).
+    // The whole aggregate SELECT is wrapped as a CTE so the outer ORDER BY
+    // can divide an output alias by another output alias (e.g. kills /
+    // series for "Per Series" sort) — Postgres only resolves an output
+    // alias standing alone in ORDER BY, not one embedded in an expression
+    // against the same SELECT it's defined in; wrapping it as a subquery
+    // makes those aliases plain columns of an already-materialized rowset,
+    // which ORDER BY expressions can reference freely.
     const rows = await prisma.$queryRaw<StatsRow[]>`
       WITH op_by_map AS (
         SELECT "matchId", "gameId", "rowPlayerId" AS "playerId", SUM("opKills") AS op_kills
@@ -120,7 +151,8 @@ export async function GET(req: NextRequest) {
         SELECT "matchId", "gameId", "colPlayerId" AS "playerId", SUM("opDeaths") AS op_kills
         FROM kill_matrix
         GROUP BY "matchId", "gameId", "colPlayerId"
-      )
+      ),
+      player_stats AS (
       SELECT
         p.id, p.handle, p.country,
         p."currentGlickoRating", p."currentGlickoRD",
@@ -159,7 +191,9 @@ export async function GET(req: NextRequest) {
       WHERE 1=1 ${yearFilter} ${regionFilter}
       GROUP BY p.id, p.handle, p.country
       HAVING COUNT(*) >= ${q.minMaps}
-      ORDER BY ${Prisma.raw(sortColumn)} ${orderDir} NULLS LAST
+      )
+      SELECT * FROM player_stats
+      ORDER BY ${orderExpr} ${orderDir} NULLS LAST
       LIMIT ${q.pageSize} OFFSET ${offset}
     `;
 
