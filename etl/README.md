@@ -39,3 +39,19 @@ npm run etl                 # or: npx tsx etl/load.ts
 
 `mprAll/mprAtk/mprDef` (Layer 1) and `GlickoRatingHistory` (Layer 2) are
 untouched by this script — they're computed by later, separate jobs.
+
+## compute-network.ts
+
+`npm run network` — the teammate-connectivity graph behind `/network`
+(added at explicit request, not in the original brief). Builds an
+undirected graph from `player_map` (two players are linked if they shared
+a team on the same map), computes per-player shortest-path stats via BFS/
+Dijkstra over the largest connected component, and writes them to
+`network_stats` for two eras (`all`, `2023+`). See the header comment in
+`compute-network.ts` for exact metric definitions — several were reverse-
+engineered to an exact match against the reference site's real displayed
+values (not guessed once and left unverified): `avgHops`/`maxHops` matched
+immediately, `seriesCount` turned out to be summed per-edge match counts
+(not the player's own distinct-series count), and `teammateCount` turned
+out to mean distinct direct teammates (graph degree), not distinct teams.
+`weightedAvgHops` remains a documented interpretation, not an exact match.

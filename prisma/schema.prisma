@@ -29,6 +29,7 @@ model Player {
   notables      NotableEvent[]
   glickoHistory GlickoRatingHistory[]
   teamStints    PlayerTeamStint[]
+  networkStats  NetworkStats[]
 
   // Cached "current" Glicko snapshot, written by the C++ rating engine
   // (Phase 1, later prompt) so leaderboards don't need a per-request
@@ -290,4 +291,34 @@ model GlickoRatingHistory {
 
   @@index([playerId, ratingPeriodEnd])
   @@map("glicko_rating_history")
+}
+
+// The teammate-connectivity graph (see /network) — batch-computed by
+// scripts/compute-network.ts, same posture as MPR/Glicko: not derivable
+// cheaply per-request (all-pairs BFS over ~1,200 nodes), so it's
+// precomputed and cached here. `era` scopes the same player to more than
+// one computed slice ("all" vs "2023+") since the reference site's UI
+// lets you toggle between them.
+model NetworkStats {
+  id              Int      @id @default(autoincrement())
+  playerId        Int
+  era             String // "all" | "2023+"
+  avgHops         Float // average shortest-path length to every other
+  // reachable player in this player's connected component
+  maxHops         Int // eccentricity: longest shortest-path from this player
+  weightedAvgHops Float // avg shortest-path weighted by inverse edge
+  // strength (more shared maps together = "closer") —
+  // see scripts/compute-network.ts for the exact definition
+  seriesCount     Int // distinct matches contributing to this player's direct edges
+  teammateCount   Int // distinct direct teammates (graph degree) — reverse-
+  // engineered as exactly this from the reference site's "Tm"
+  // column, not distinct team organizations as first assumed
+  componentSize   Int // size of the connected component this player is in
+  computedAt      DateTime @default(now())
+
+  player Player @relation(fields: [playerId], references: [id])
+
+  @@unique([playerId, era])
+  @@index([era, avgHops])
+  @@map("network_stats")
 }
