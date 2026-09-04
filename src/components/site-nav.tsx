@@ -5,6 +5,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 const NAV_LINKS = [
   { href: "/players", label: "Players" },
   { href: "/teams", label: "Teams" },
+  { href: "/rankings", label: "Rankings" },
   { href: "/stats", label: "Statistics" },
   { href: "/maps", label: "Maps" },
   { href: "/records", label: "Records" },

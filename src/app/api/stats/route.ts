@@ -283,7 +283,7 @@ export async function GET(req: NextRequest) {
       ),
       team_stats AS (
       SELECT
-        t.id, t.name AS handle, NULL::text AS country,
+        t.id, t.name AS handle, t.country,
         NULL::float8 AS "currentGlickoRating", NULL::float8 AS "currentGlickoRD",
         tg.maps, tg.series, tg.rounds,
         COALESCE(SUM(${cols.kills}), 0)::bigint AS kills,
@@ -323,7 +323,7 @@ export async function GET(req: NextRequest) {
       JOIN matches m ON pm."matchId" = m.id
       LEFT JOIN op_by_map op ON op."matchId" = pm."matchId" AND op."gameId" = pm."gameId" AND op."playerId" = pm."playerId"
       WHERE 1=1 ${yearFilter} ${regionFilter} ${roleAgentFilter}
-      GROUP BY t.id, t.name, tg.maps, tg.series, tg.rounds
+      GROUP BY t.id, t.name, t.country, tg.maps, tg.series, tg.rounds
       HAVING tg.maps >= ${q.minMaps} ${activeFilter}
       )
       SELECT *, COUNT(*) OVER()::bigint AS "totalCount" FROM team_stats
