@@ -14,8 +14,10 @@ const querySchema = z.object({
 type NemesisRow = {
   playerId: number;
   handle: string;
+  playerCountry: string | null;
   opponentId: number;
   opponentName: string | null;
+  opponentCountry: string | null;
   mapsVs: number;
   rtgVs: number;
   acsVs: number;
@@ -60,8 +62,8 @@ export async function GET(req: NextRequest) {
         GROUP BY "playerId"
       )
       SELECT
-        v."playerId", p.handle,
-        v."opponentTeamId" AS "opponentId", opp.name AS "opponentName",
+        v."playerId", p.handle, p.country AS "playerCountry",
+        v."opponentTeamId" AS "opponentId", opp.name AS "opponentName", opp.country AS "opponentCountry",
         v."mapsVs"::int AS "mapsVs",
         v."rtgVs", v."acsVs",
         ((t."rtgSum" - v."rtgVs" * v."mapsVs") / NULLIF(t."mapsTotal" - v."mapsVs", 0)) AS "normalRtg",
@@ -75,8 +77,8 @@ export async function GET(req: NextRequest) {
     `;
 
     const withDelta = rows.map((r) => ({
-      player: { id: r.playerId, handle: r.handle },
-      opponent: { id: r.opponentId, name: r.opponentName },
+      player: { id: r.playerId, handle: r.handle, country: r.playerCountry },
+      opponent: { id: r.opponentId, name: r.opponentName, country: r.opponentCountry },
       maps: r.mapsVs,
       baselineMaps: r.baselineMaps,
       ratingVs: r.rtgVs,

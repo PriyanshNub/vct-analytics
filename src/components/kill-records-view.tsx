@@ -27,13 +27,6 @@ type KillRecord = {
   deaths: number | null;
 };
 
-function summarySentence(scope: Scope, r: KillRecord): string {
-  if (scope === "series") {
-    return `The most kills by one player in a single VCT series is ${r.kills}, by ${r.player.handle} (${r.team?.name ?? "?"}) at ${r.event}.`;
-  }
-  return `The most kills by one player in a single VCT map is ${r.kills}, by ${r.player.handle} (${r.team?.name ?? "?"} vs ${r.opponent}) on ${r.mapName} at ${r.event}.`;
-}
-
 export function KillRecordsView() {
   const [scope, setScope] = useState<Scope>("map");
   const [year, setYear] = useState<number | null>(null);
@@ -75,7 +68,6 @@ export function KillRecordsView() {
         <div className="rounded-t-md bg-muted px-3 py-1.5 text-sm font-bold uppercase">
           {scope === "map" ? "Most Kills in a Map" : "Most Kills in a Series"}
         </div>
-        {records[0] && <p className="border-x border-b p-3 text-sm text-muted-foreground">{summarySentence(scope, records[0])}</p>}
         <Table>
           <TableHeader>
             <TableRow>

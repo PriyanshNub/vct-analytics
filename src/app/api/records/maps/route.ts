@@ -33,7 +33,9 @@ type LongestMapRow = {
   event: string | null;
   utcTimestamp: Date | null;
   team0Name: string | null;
+  team0Country: string | null;
   team1Name: string | null;
+  team1Country: string | null;
   score0: number | null;
   score1: number | null;
 };
@@ -43,7 +45,9 @@ type LongestSeriesRow = {
   event: string | null;
   utcTimestamp: Date | null;
   team0Name: string | null;
+  team0Country: string | null;
   team1Name: string | null;
+  team1Country: string | null;
   totalRounds: bigint;
   mapCount: bigint;
 };
@@ -59,7 +63,8 @@ export async function GET(req: NextRequest) {
       const rows = await prisma.$queryRaw<LongestSeriesRow[]>`
         SELECT
           m.id AS "matchId", m.event, m."utcTimestamp",
-          t0.name AS "team0Name", t1.name AS "team1Name",
+          t0.name AS "team0Name", t0.country AS "team0Country",
+          t1.name AS "team1Name", t1.country AS "team1Country",
           SUM(mp."score0" + mp."score1")::bigint AS "totalRounds",
           COUNT(*)::bigint AS "mapCount"
         FROM matches m
@@ -67,7 +72,7 @@ export async function GET(req: NextRequest) {
         LEFT JOIN teams t0 ON t0.id = m."team0Id"
         LEFT JOIN teams t1 ON t1.id = m."team1Id"
         WHERE mp."score0" IS NOT NULL AND mp."score1" IS NOT NULL ${yearFilter} ${regionFilter}
-        GROUP BY m.id, m.event, m."utcTimestamp", t0.name, t1.name
+        GROUP BY m.id, m.event, m."utcTimestamp", t0.name, t0.country, t1.name, t1.country
         ORDER BY "totalRounds" ${dir}
         LIMIT ${q.limit}
       `;
@@ -78,7 +83,9 @@ export async function GET(req: NextRequest) {
           event: r.event,
           date: r.utcTimestamp,
           team0: r.team0Name,
+          team0Country: r.team0Country,
           team1: r.team1Name,
+          team1Country: r.team1Country,
           totalRounds: Number(r.totalRounds),
           mapCount: Number(r.mapCount),
         })),
@@ -100,7 +107,8 @@ export async function GET(req: NextRequest) {
         mp."matchId", mp."gameId", mp."mapName", mp.duration,
         (mp."score0" + mp."score1") AS rounds,
         m.event, m."utcTimestamp",
-        t0.name AS "team0Name", t1.name AS "team1Name",
+        t0.name AS "team0Name", t0.country AS "team0Country",
+        t1.name AS "team1Name", t1.country AS "team1Country",
         mp."score0", mp."score1"
       FROM maps mp
       JOIN matches m ON mp."matchId" = m.id
@@ -124,7 +132,9 @@ export async function GET(req: NextRequest) {
         event: r.event,
         date: r.utcTimestamp,
         team0: r.team0Name,
+        team0Country: r.team0Country,
         team1: r.team1Name,
+        team1Country: r.team1Country,
         score: { team0: r.score0, team1: r.score1 },
       })),
     });

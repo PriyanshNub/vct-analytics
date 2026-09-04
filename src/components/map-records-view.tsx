@@ -11,7 +11,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { formatDate } from "@/lib/format";
+import { formatDate, countryFlag } from "@/lib/format";
 
 type MapType = "longest_map" | "longest_series" | "dominance";
 
@@ -25,7 +25,9 @@ type MapRecord = {
   event: string | null;
   date: string | null;
   team0: string | null;
+  team0Country?: string | null;
   team1: string | null;
+  team1Country?: string | null;
   score?: { team0: number | null; team1: number | null };
   totalRounds?: number;
   mapCount?: number;
@@ -36,19 +38,6 @@ const TYPES: { value: MapType; label: string }[] = [
   { value: "longest_series", label: "Longest Series" },
   { value: "dominance", label: "Map Dominance" },
 ];
-
-function summarySentence(type: MapType, r: MapRecord): string {
-  if (type === "longest_series") {
-    return `The longest series in VCT history is ${r.totalRounds} rounds across ${r.mapCount} maps — ${r.team0} vs ${r.team1} at ${r.event}.`;
-  }
-  if (type === "dominance") {
-    const s0 = r.score?.team0 ?? 0;
-    const s1 = r.score?.team1 ?? 0;
-    const [winner, loser, wScore, lScore] = s0 > s1 ? [r.team0, r.team1, s0, s1] : [r.team1, r.team0, s1, s0];
-    return `The most dominant map in VCT history is a ${wScore}-${lScore} win — ${winner} over ${loser} on ${r.mapName} at ${r.event}.`;
-  }
-  return `The longest map in VCT history is ${r.rounds} rounds — ${r.team0} vs ${r.team1} on ${r.mapName} at ${r.event}.`;
-}
 
 export function MapRecordsView() {
   const [type, setType] = useState<MapType>("longest_map");
@@ -90,7 +79,6 @@ export function MapRecordsView() {
         <div className="rounded-t-md bg-muted px-3 py-1.5 text-sm font-bold uppercase">
           {TYPES.find((t) => t.value === type)?.label}
         </div>
-        {records[0] && <p className="border-x border-b p-3 text-sm text-muted-foreground">{summarySentence(type, records[0])}</p>}
         <Table>
           <TableHeader>
             <TableRow>
@@ -137,7 +125,7 @@ export function MapRecordsView() {
                   </>
                 )}
                 <TableCell>
-                  {r.team0} vs {r.team1}
+                  {countryFlag(r.team0Country ?? null)} {r.team0} vs {countryFlag(r.team1Country ?? null)} {r.team1}
                 </TableCell>
                 <TableCell className="text-muted-foreground">{r.event}</TableCell>
                 <TableCell className="text-right text-muted-foreground">{formatDate(r.date)}</TableCell>

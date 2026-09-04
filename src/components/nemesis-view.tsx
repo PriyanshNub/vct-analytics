@@ -11,13 +11,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { formatDecimal, formatNumber } from "@/lib/format";
+import { formatDecimal, formatNumber, countryFlag } from "@/lib/format";
 
 type Show = "overperform" | "underperform";
 
 type NemesisRecord = {
-  player: { id: number; handle: string };
-  opponent: { id: number; name: string | null };
+  player: { id: number; handle: string; country: string | null };
+  opponent: { id: number; name: string | null; country: string | null };
   maps: number;
   baselineMaps: number;
   ratingVs: number;
@@ -27,12 +27,6 @@ type NemesisRecord = {
   normalAcs: number;
   deltaAcs: number;
 };
-
-function summarySentence(show: Show, r: NemesisRecord): string {
-  const verb = show === "overperform" ? "nemesis" : "kryptonite";
-  const sign = r.deltaRating >= 0 ? "+" : "";
-  return `${r.player.handle} is ${r.opponent.name}'s ${verb} — a ${formatDecimal(r.ratingVs, 2)} rating against them versus a normal ${formatDecimal(r.normalRating, 2)} (${sign}${formatDecimal(r.deltaRating, 2)}), across ${r.maps} maps.`;
-}
 
 export function NemesisView() {
   const [show, setShow] = useState<Show>("overperform");
@@ -92,7 +86,6 @@ export function NemesisView() {
           </span>
           {total !== null && <span className="text-xs text-muted-foreground">{formatNumber(total)} matchups</span>}
         </div>
-        {records[0] && <p className="border-x border-b p-3 text-sm text-muted-foreground">{summarySentence(show, records[0])}</p>}
         <Table>
           <TableHeader>
             <TableRow>
@@ -111,8 +104,12 @@ export function NemesisView() {
             {records.map((r, i) => (
               <TableRow key={r.player.id + "-" + r.opponent.id}>
                 <TableCell>{i + 1}</TableCell>
-                <TableCell className="font-medium">{r.player.handle}</TableCell>
-                <TableCell>{r.opponent.name}</TableCell>
+                <TableCell className="font-medium">
+                  {countryFlag(r.player.country)} {r.player.handle}
+                </TableCell>
+                <TableCell>
+                  {countryFlag(r.opponent.country)} {r.opponent.name}
+                </TableCell>
                 <TableCell className="text-right tabular-nums">{r.maps}</TableCell>
                 <TableCell className="text-right tabular-nums">{formatDecimal(r.ratingVs, 2)}</TableCell>
                 <TableCell className="text-right tabular-nums text-muted-foreground">

@@ -24,8 +24,10 @@ type StompRow = {
   gameId: string | null;
   killerId: number;
   killerHandle: string;
+  killerCountry: string | null;
   victimId: number;
   victimHandle: string;
+  victimCountry: string | null;
   kFor: number;
   kAgainst: number;
   diff: number;
@@ -71,9 +73,9 @@ async function getStomps(
       SELECT
         mu."matchId", mu."gameId",
         (CASE WHEN mu.k1 >= mu.k2 THEN mu.p1 ELSE mu.p2 END) AS "killerId",
-        pk.handle AS "killerHandle",
+        pk.handle AS "killerHandle", pk.country AS "killerCountry",
         (CASE WHEN mu.k1 >= mu.k2 THEN mu.p2 ELSE mu.p1 END) AS "victimId",
-        pv.handle AS "victimHandle",
+        pv.handle AS "victimHandle", pv.country AS "victimCountry",
         GREATEST(mu.k1, mu.k2) AS "kFor",
         LEAST(mu.k1, mu.k2) AS "kAgainst",
         (GREATEST(mu.k1, mu.k2) - LEAST(mu.k1, mu.k2)) AS diff,
@@ -122,9 +124,9 @@ async function getStomps(
     SELECT
       mu."matchId", NULL AS "gameId",
       (CASE WHEN mu.k1 >= mu.k2 THEN mu.p1 ELSE mu.p2 END) AS "killerId",
-      pk.handle AS "killerHandle",
+      pk.handle AS "killerHandle", pk.country AS "killerCountry",
       (CASE WHEN mu.k1 >= mu.k2 THEN mu.p2 ELSE mu.p1 END) AS "victimId",
-      pv.handle AS "victimHandle",
+      pv.handle AS "victimHandle", pv.country AS "victimCountry",
       GREATEST(mu.k1, mu.k2) AS "kFor",
       LEAST(mu.k1, mu.k2) AS "kAgainst",
       (GREATEST(mu.k1, mu.k2) - LEAST(mu.k1, mu.k2)) AS diff,
@@ -162,8 +164,8 @@ export async function GET(req: NextRequest) {
         records: sorted.slice(0, q.limit).map((r) => ({
           matchId: r.matchId,
           gameId: r.gameId,
-          killer: { id: r.killerId, handle: r.killerHandle },
-          victim: { id: r.victimId, handle: r.victimHandle },
+          killer: { id: r.killerId, handle: r.killerHandle, country: r.killerCountry },
+          victim: { id: r.victimId, handle: r.victimHandle, country: r.victimCountry },
           kFor: r.kFor,
           kAgainst: r.kAgainst,
           diff: r.diff,
@@ -176,15 +178,17 @@ export async function GET(req: NextRequest) {
     }
 
     // most_stomps / most_stomped: aggregate the qualifying list by player.
-    const byPlayer = new Map<number, { handle: string; count: number }>();
+    const byPlayer = new Map<number, { handle: string; country: string | null; count: number }>();
     for (const r of stomps) {
-      const [id, handle] = q.tab === "most_stomps" ? [r.killerId, r.killerHandle] : [r.victimId, r.victimHandle];
-      const cur = byPlayer.get(id) ?? { handle, count: 0 };
+      const id = q.tab === "most_stomps" ? r.killerId : r.victimId;
+      const handle = q.tab === "most_stomps" ? r.killerHandle : r.victimHandle;
+      const country = q.tab === "most_stomps" ? r.killerCountry : r.victimCountry;
+      const cur = byPlayer.get(id) ?? { handle, country, count: 0 };
       cur.count += 1;
       byPlayer.set(id, cur);
     }
     const leaderboard = [...byPlayer.entries()]
-      .map(([id, v]) => ({ id, handle: v.handle, count: v.count }))
+      .map(([id, v]) => ({ id, handle: v.handle, country: v.country, count: v.count }))
       .sort((a, b) => b.count - a.count)
       .slice(0, q.limit);
 

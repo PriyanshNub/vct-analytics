@@ -11,7 +11,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { formatDate, formatDecimal, formatNumber } from "@/lib/format";
+import { formatDate, formatDecimal, formatNumber, countryFlag } from "@/lib/format";
 
 type Tab = "differentials" | "most_stomps" | "most_stomped";
 type Mode = "series" | "map";
@@ -20,8 +20,8 @@ type RankBy = "diff" | "per_round";
 type DiffRecord = {
   matchId: string;
   gameId: string | null;
-  killer: { id: number; handle: string };
-  victim: { id: number; handle: string };
+  killer: { id: number; handle: string; country: string | null };
+  victim: { id: number; handle: string; country: string | null };
   kFor: number;
   kAgainst: number;
   diff: number;
@@ -30,17 +30,13 @@ type DiffRecord = {
   event: string | null;
   date: string | null;
 };
-type LeaderboardRecord = { id: number; handle: string; count: number };
+type LeaderboardRecord = { id: number; handle: string; country: string | null; count: number };
 
 const TABS: { value: Tab; label: string }[] = [
   { value: "differentials", label: "Biggest Differentials" },
   { value: "most_stomps", label: "Most Stomps" },
   { value: "most_stomped", label: "Most Stomped" },
 ];
-
-function summarySentence(r: DiffRecord): string {
-  return `The biggest head-to-head kill gap in a VCT series is ${r.diff} — ${r.killer.handle} out-killed ${r.victim.handle} ${r.kFor}–${r.kAgainst} (${r.matchup}) at ${r.event}.`;
-}
 
 export function HeadToHeadView() {
   const [tab, setTab] = useState<Tab>("differentials");
@@ -111,10 +107,6 @@ export function HeadToHeadView() {
             <span className="text-xs text-muted-foreground">{formatNumber(totalStomps)} stomps</span>
           )}
         </div>
-        {tab === "differentials" && diffRecords[0] && (
-          <p className="border-x border-b p-3 text-sm text-muted-foreground">{summarySentence(diffRecords[0])}</p>
-        )}
-
         {tab === "differentials" ? (
           <Table>
             <TableHeader>
@@ -135,8 +127,12 @@ export function HeadToHeadView() {
               {diffRecords.map((r, i) => (
                 <TableRow key={`${r.matchId}-${r.gameId ?? ""}-${r.killer.id}-${r.victim.id}`}>
                   <TableCell>{i + 1}</TableCell>
-                  <TableCell className="font-medium">{r.killer.handle}</TableCell>
-                  <TableCell>{r.victim.handle}</TableCell>
+                  <TableCell className="font-medium">
+                    {countryFlag(r.killer.country)} {r.killer.handle}
+                  </TableCell>
+                  <TableCell>
+                    {countryFlag(r.victim.country)} {r.victim.handle}
+                  </TableCell>
                   <TableCell className="text-right tabular-nums">{r.kFor}</TableCell>
                   <TableCell className="text-right tabular-nums">{r.kAgainst}</TableCell>
                   <TableCell className="text-right font-medium tabular-nums">{r.diff}</TableCell>
@@ -161,7 +157,9 @@ export function HeadToHeadView() {
               {leaderRecords.map((r, i) => (
                 <TableRow key={r.id}>
                   <TableCell>{i + 1}</TableCell>
-                  <TableCell className="font-medium">{r.handle}</TableCell>
+                  <TableCell className="font-medium">
+                    {countryFlag(r.country)} {r.handle}
+                  </TableCell>
                   <TableCell className="text-right tabular-nums">{r.count}</TableCell>
                 </TableRow>
               ))}
