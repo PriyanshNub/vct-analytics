@@ -32,7 +32,7 @@ export function LeaderboardCard({
                 href={show === "players" ? `/players/${e.id}` : `/teams/${e.id}`}
                 className="truncate font-medium text-primary hover:underline"
               >
-                {show === "players" && `${countryFlag(e.country)} `}
+                {e.country && `${countryFlag(e.country)} `}
                 {e.name}
               </Link>
             </div>

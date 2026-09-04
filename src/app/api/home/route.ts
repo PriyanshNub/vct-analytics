@@ -122,7 +122,7 @@ export async function GET(req: NextRequest) {
         GROUP BY "teamId"
       )
       SELECT
-        t.id, t.name, NULL::text AS country,
+        t.id, t.name, t.country,
         tg.maps, tg.rounds,
         COALESCE(SUM(pm."killsAll"), 0)::bigint AS kills,
         COALESCE(SUM(pm."deathsAll"), 0)::bigint AS deaths,
@@ -146,7 +146,7 @@ export async function GET(req: NextRequest) {
       JOIN maps mp ON pm."matchId" = mp."matchId" AND pm."gameId" = mp."gameId"
       JOIN matches m ON pm."matchId" = m.id
       WHERE 1=1 ${eraFilter}
-      GROUP BY t.id, t.name, tg.maps, tg.rounds
+      GROUP BY t.id, t.name, t.country, tg.maps, tg.rounds
       HAVING tg.maps >= ${MIN_MAPS} ${activeFilter}
     `;
 
