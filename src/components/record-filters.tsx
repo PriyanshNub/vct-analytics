@@ -3,7 +3,7 @@
 import { FilterRow, Pill } from "@/components/filter-pill";
 
 export const YEARS = [2021, 2022, 2023, 2024, 2025, 2026];
-export const REGIONS = ["Americas", "EMEA", "Pacific", "China", "International"] as const;
+export const REGIONS = ["International", "Americas", "EMEA", "Pacific", "China"] as const;
 
 /**
  * The YEAR/REGION/SORT filter panel shared by /maps and /records. Single

@@ -22,7 +22,7 @@ const querySchema = paginationSchema.extend({
   statset: statsetSchema,
   show: showSchema,
   minMaps: z.coerce.number().int().min(0).default(0),
-  sortBy: z.string().default("maps"),
+  sortBy: z.string().default("glickoRating"),
   sortDir: sortDirSchema,
   year: yearSchema,
   region: regionSchema,
@@ -150,6 +150,7 @@ type StatsRow = {
   econ: number | null;
   currentGlickoRating: number | null;
   currentGlickoRD: number | null;
+  totalCount: bigint;
 };
 
 export async function GET(req: NextRequest) {
@@ -254,7 +255,7 @@ export async function GET(req: NextRequest) {
       GROUP BY p.id, p.handle, p.country
       HAVING COUNT(*) >= ${q.minMaps} ${activeFilter}
       )
-      SELECT * FROM player_stats
+      SELECT *, COUNT(*) OVER()::bigint AS "totalCount" FROM player_stats
       ORDER BY ${orderExpr} ${orderDir} NULLS LAST
       LIMIT ${q.pageSize} OFFSET ${offset}
     `
@@ -325,7 +326,7 @@ export async function GET(req: NextRequest) {
       GROUP BY t.id, t.name, tg.maps, tg.series, tg.rounds
       HAVING tg.maps >= ${q.minMaps} ${activeFilter}
       )
-      SELECT * FROM team_stats
+      SELECT *, COUNT(*) OVER()::bigint AS "totalCount" FROM team_stats
       ORDER BY ${orderExpr} ${orderDir} NULLS LAST
       LIMIT ${q.pageSize} OFFSET ${offset}
     `;
@@ -385,6 +386,14 @@ export async function GET(req: NextRequest) {
         deaths: countable(deaths, divisor),
         assists: countable(Number(r.assists), divisor),
         kd: deaths > 0 ? kills / deaths : kills,
+        // This project's own Glicko-2 rating — the headline stat, shown
+        // next to the name regardless of statset (unlike MPR/Econ, which
+        // stay Advanced-only). Player-only; teams never have it.
+        glicko: {
+          rating: r.currentGlickoRating,
+          rd: r.currentGlickoRD,
+          available: r.currentGlickoRating !== null,
+        },
       };
 
       const standard = {
@@ -413,11 +422,6 @@ export async function GET(req: NextRequest) {
       const advanced = {
         econ: rateGatedSided(r.econ, econMaps, maps),
         mpr: rateGatedSided(r.mpr, perfMaps, maps),
-        glicko: {
-          rating: r.currentGlickoRating,
-          rd: r.currentGlickoRD,
-          available: r.currentGlickoRating !== null,
-        },
       };
 
       if (q.statset === "standard") return { ...base, ...standard };
@@ -430,7 +434,7 @@ export async function GET(req: NextRequest) {
       view: q.view,
       statset: q.statset,
       show: q.show,
-      pagination: { page: q.page, pageSize: q.pageSize },
+      pagination: { page: q.page, pageSize: q.pageSize, total: Number(rows[0]?.totalCount ?? 0) },
     });
   });
 }

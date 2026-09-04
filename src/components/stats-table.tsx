@@ -40,6 +40,8 @@ const SIDES: { value: Side; label: string }[] = [
   { value: "def", label: "Defense" },
 ];
 
+const PAGE_SIZE = 100;
+
 type Row = {
   id: number;
   handle: string;
@@ -100,12 +102,12 @@ function statCol(key: keyof Row, label: string, format: (v: number | null) => st
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function buildColumns(statset: Statset, show: Show): ColumnDef<Row, any>[] {
+function buildColumns(statset: Statset, show: Show, rankOffset: number): ColumnDef<Row, any>[] {
   const base = [
     colHelper.display({
       id: "rank",
       header: "#",
-      cell: (info) => info.row.index + 1,
+      cell: (info) => rankOffset + info.row.index + 1,
     }),
     colHelper.accessor("handle", {
       header: show === "teams" ? "Team" : "Player",
@@ -119,6 +121,28 @@ function buildColumns(statset: Statset, show: Show): ColumnDef<Row, any>[] {
         </Link>
       ),
     }),
+    // Glicko-2 — this project's own two-layer rating system (the headline
+    // stat, not the source site's per-map `rating` column) — sits right
+    // next to the name in every statset, not tucked away in Advanced only.
+    // Player-only (no team-level Glicko concept), so omitted in Teams mode.
+    ...(show === "players"
+      ? [
+          colHelper.accessor((row) => row.glicko?.rating ?? null, {
+            id: "glickoRating",
+            header: "Glicko",
+            cell: (info) => {
+              const g = info.row.original.glicko;
+              if (!g || !g.available || g.rating === null) return <span className="text-muted-foreground">—</span>;
+              return (
+                <span>
+                  {formatDecimal(g.rating, 0)}{" "}
+                  <span className="text-xs text-muted-foreground">±{formatDecimal(g.rd ?? 0, 0)}</span>
+                </span>
+              );
+            },
+          }),
+        ]
+      : []),
     colHelper.accessor("series", { header: "Ser", cell: (info) => formatNumber(info.getValue()) }),
     colHelper.accessor("maps", { header: "Maps", cell: (info) => formatNumber(info.getValue()) }),
     colHelper.accessor("rounds", { header: "Rds", cell: (info) => formatNumber(info.getValue()) }),
@@ -156,10 +180,8 @@ function buildColumns(statset: Statset, show: Show): ColumnDef<Row, any>[] {
     ];
   }
 
-  // advanced — MPR and Glicko labeled distinctly, never confused with the
-  // source `rating` column. Glicko is a player-only rating (no team-level
-  // concept in this project) — omitted entirely in Teams mode rather than
-  // shown as a column of permanent "—"s.
+  // advanced — MPR labeled distinctly, never confused with the source
+  // `rating` column. Glicko now lives up in `base`, next to the name.
   return [
     ...base,
     statCol("fk", "FK", intFmt),
@@ -173,24 +195,6 @@ function buildColumns(statset: Statset, show: Show): ColumnDef<Row, any>[] {
       header: "MPR",
       cell: (info) => <StatCell stat={info.row.original.mpr} format={(v) => formatDecimal(Number(v), 3)} />,
     }),
-    ...(show === "players"
-      ? [
-          colHelper.accessor((row) => row.glicko?.rating ?? null, {
-            id: "glickoRating",
-            header: "Glicko",
-            cell: (info) => {
-              const g = info.row.original.glicko;
-              if (!g || !g.available || g.rating === null) return <span className="text-muted-foreground">—</span>;
-              return (
-                <span>
-                  {formatDecimal(g.rating, 0)}{" "}
-                  <span className="text-xs text-muted-foreground">±{formatDecimal(g.rd ?? 0, 0)}</span>
-                </span>
-              );
-            },
-          }),
-        ]
-      : []),
   ];
 }
 
@@ -199,8 +203,9 @@ export function StatsTable() {
   const [statset, setStatset] = useState<Statset>("standard");
   const [show, setShow] = useState<Show>("players");
   const [minMaps, setMinMaps] = useState(50);
-  const [sortBy, setSortBy] = useState("rating");
+  const [sortBy, setSortBy] = useState("glickoRating");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  const [page, setPage] = useState(1);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [active, setActive] = useState(false);
   const [year, setYear] = useState<number | null>(null);
@@ -221,7 +226,8 @@ export function StatsTable() {
       sortBy,
       sortDir,
       side,
-      pageSize: "100",
+      page: String(page),
+      pageSize: String(PAGE_SIZE),
     });
     if (active) params.set("active", "true");
     if (year) params.set("year", String(year));
@@ -236,16 +242,22 @@ export function StatsTable() {
         setTotal(data.pagination?.total ?? data.players?.length ?? null);
       })
       .finally(() => setLoading(false));
+  }, [view, statset, show, minMaps, sortBy, sortDir, active, year, region, role, agent, side, page]);
+
+  // Any filter change invalidates the current page — jump back to page 1
+  // rather than risk landing past the end of a now-smaller result set.
+  useEffect(() => {
+    setPage(1);
   }, [view, statset, show, minMaps, sortBy, sortDir, active, year, region, role, agent, side]);
 
   // sortBy must be a column this statset/show combo actually shows — reset
   // to a safe default when switching rather than sending a stale sortBy the
   // API would 400 on.
   useEffect(() => {
-    if (statset === "multi_clutch" && !["maps", "twoK", "threeK", "fourK", "fiveK"].includes(sortBy)) {
+    if (statset === "multi_clutch" && !["maps", "twoK", "threeK", "fourK", "fiveK", "glickoRating"].includes(sortBy)) {
       setSortBy("twoK");
     } else if (statset !== "multi_clutch" && sortBy === "twoK") {
-      setSortBy("rating");
+      setSortBy("glickoRating");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [statset]);
@@ -255,7 +267,7 @@ export function StatsTable() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [show]);
 
-  const columns = useMemo(() => buildColumns(statset, show), [statset, show]);
+  const columns = useMemo(() => buildColumns(statset, show, (page - 1) * PAGE_SIZE), [statset, show, page]);
   const table = useReactTable({ data: rows, columns, getCoreRowModel: getCoreRowModel() });
 
   function onSort(columnId: string) {
@@ -426,6 +438,27 @@ export function StatsTable() {
           </TableBody>
         </Table>
       </div>
+
+      {total !== null && total > PAGE_SIZE && (
+        <div className="flex items-center justify-between">
+          <span className="text-sm text-muted-foreground">
+            {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, total)} of {formatNumber(total)}
+          </span>
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="outline" disabled={page === 1} onClick={() => setPage((p) => p - 1)}>
+              Previous
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={page * PAGE_SIZE >= total}
+              onClick={() => setPage((p) => p + 1)}
+            >
+              Next
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

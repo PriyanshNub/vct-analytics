@@ -19,7 +19,7 @@ export function SiteNav() {
     <header className="border-b bg-background sticky top-0 z-10">
       <div className="mx-auto flex max-w-7xl items-center gap-6 px-4 py-3">
         <Link href="/" className="flex items-baseline gap-2 font-bold tracking-tight">
-          <span>vct-analytics</span>
+          <span className="text-lg">VCT Analytics</span>
           <Badge variant="secondary" className="font-normal">
             2021–present
           </Badge>
