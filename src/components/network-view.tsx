@@ -26,7 +26,7 @@ type LeaderboardRow = {
   weightedAvgHops: number;
   seriesCount: number;
   teammateCount: number;
-  teams: { id: number; name: string }[];
+  teams: { id: number; name: string; country: string | null }[];
 };
 
 type PathResult = {
@@ -151,9 +151,6 @@ export function NetworkView() {
               <TableHead>Player</TableHead>
               <TableHead className="text-right">Hops</TableHead>
               <TableHead className="text-right">Max</TableHead>
-              <TableHead className="text-right">Wtd</TableHead>
-              <TableHead className="text-right">Series</TableHead>
-              <TableHead className="text-right">Tm</TableHead>
               <TableHead>Teams</TableHead>
             </TableRow>
           </TableHeader>
@@ -166,23 +163,15 @@ export function NetworkView() {
                 </TableCell>
                 <TableCell className="text-right tabular-nums">{formatDecimal(r.avgHops)}</TableCell>
                 <TableCell className="text-right tabular-nums">{r.maxHops}</TableCell>
-                <TableCell className="text-right tabular-nums">{formatDecimal(r.weightedAvgHops)}</TableCell>
-                <TableCell className="text-right tabular-nums">{formatNumber(r.seriesCount)}</TableCell>
-                <TableCell className="text-right tabular-nums">{r.teammateCount}</TableCell>
                 <TableCell>
                   <div className="flex flex-wrap items-center gap-1">
-                    {r.teams.slice(0, 3).map((t) => (
+                    {r.teams.map((t) => (
                       <Link key={t.id} href={`/teams/${t.id}`}>
                         <Badge variant="secondary" className="font-normal hover:bg-accent">
-                          {t.name}
+                          {countryFlag(t.country)} {t.name}
                         </Badge>
                       </Link>
                     ))}
-                    {r.teams.length > 3 && (
-                      <Badge variant="outline" className="font-normal">
-                        +{r.teams.length - 3}
-                      </Badge>
-                    )}
                   </div>
                 </TableCell>
               </TableRow>

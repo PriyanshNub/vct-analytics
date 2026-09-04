@@ -32,10 +32,10 @@ export async function GET(req: NextRequest) {
       ? await prisma.playerTeamStint.findMany({
           where: { playerId: { in: playerIds } },
           orderBy: { startDate: "asc" },
-          select: { playerId: true, team: { select: { id: true, name: true } } },
+          select: { playerId: true, team: { select: { id: true, name: true, country: true } } },
         })
       : [];
-    const teamsByPlayer = new Map<number, { id: number; name: string }[]>();
+    const teamsByPlayer = new Map<number, { id: number; name: string; country: string | null }[]>();
     for (const s of stints) {
       const list = teamsByPlayer.get(s.playerId) ?? [];
       if (!list.some((t) => t.id === s.team.id)) list.push(s.team);
