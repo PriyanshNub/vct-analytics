@@ -24,6 +24,10 @@ jobs:
       # typecheck.
       - run: npx prisma generate
 
+      # Generates the global route types (LayoutProps, PageProps) that are
+      # otherwise only written by `next dev` or `next build`.
+      - run: npx next typegen
+
       - run: npx tsc --noEmit
 
       - run: npm run lint
