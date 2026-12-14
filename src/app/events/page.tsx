@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
-import { getEventsIndex } from "@/lib/queries/events";
-import { EventsView } from "@/components/events-view";
+import { getEventsIndex } from "@/server/queries/events";
+import { EventsView } from "@/components/events/events-view";
 import { formatNumber } from "@/lib/format";
+import { Page } from "@/components/shared/page";
 
 export const revalidate = 3600;
 
@@ -11,15 +12,11 @@ export default async function EventsPage() {
   const events = await getEventsIndex();
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 px-4 py-8">
-      <div>
-        <h1 className="text-3xl font-bold tracking-tight">Events</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Every tier 1 VCT tournament since 2021 — {formatNumber(events.length)} events.
-        </p>
-      </div>
-
+    <Page
+      title="Events"
+      description={<>Every tier 1 VCT tournament since 2021 — {formatNumber(events.length)} events.</>}
+    >
       <EventsView events={events} />
-    </div>
+    </Page>
   );
 }

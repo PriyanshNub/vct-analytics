@@ -8,17 +8,17 @@ setup, see `DOCS.md` §7.
 
 1. **Stop the dev server** — in its terminal, `Ctrl+C`. If it's
    detached/backgrounded and you don't have that terminal:
-   ```bash
+```bash
    lsof -ti :3000 | xargs kill
-   ```
+```
    Verify: `lsof -i :3000` prints nothing.
 
 2. **Stop Postgres:**
-   ```bash
-   docker compose down
-   ```
+```bash
+   docker-compose down
+```
    (Data persists in the `vct_postgres_data` volume — this does not
-   delete anything.) Verify: `docker compose ps` shows no running
+   delete anything.) Verify: `docker-compose ps` shows no running
    services.
 
 ## Cold start (after a full reboot)
@@ -26,19 +26,19 @@ setup, see `DOCS.md` §7.
 Run in this order:
 
 1. **Start Postgres:**
-   ```bash
-   docker compose up -d
-   ```
+```bash
+   docker-compose up -d
+```
    Verify:
-   ```bash
+```bash
    docker exec vct-analytics-postgres pg_isready -U vct -d vct_analytics
-   # -> "accepting connections"
-   ```
+```
+   Should print: `accepting connections`
 
 2. **Start the dev server:**
-   ```bash
+```bash
    npm run dev
-   ```
+```
    Verify: terminal prints `Ready in <N>ms` and `Local:
    http://localhost:3000`. Open that URL — the home page should show
    real leaderboard data, not an empty/error state.

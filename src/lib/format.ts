@@ -6,9 +6,13 @@ export function formatDecimal(n: number, digits = 2): string {
   return n.toFixed(digits);
 }
 
-/** Formats a 0-1 fraction as a percentage (e.g. 0.427 -> "42.7%"). Not for
- *  KAST/HS%, which the source already stores as 0-100 — format those with
- *  formatDecimal + a literal "%" instead. */
+/** For KAST/HS%, which the source already stores as 0-100. */
+export function formatSourcePercent(value: number): string {
+  return `${value.toFixed(1)}%`;
+}
+
+/** Formats a 0-1 fraction as a percentage (e.g. 0.427 -> "42.7%"). For
+ *  values already on a 0-100 scale use formatSourcePercent. */
 export function formatPercent(fraction: number, digits = 1): string {
   return `${(fraction * 100).toFixed(digits)}%`;
 }

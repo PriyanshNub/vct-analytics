@@ -1,10 +1,5 @@
-import { NextResponse } from "next/server";
-import { handleApiRoute } from "@/lib/api-response";
-import { getEventsIndex } from "@/lib/queries/events";
+import { z } from "zod";
+import { queryRoute } from "@/server/http";
+import { getEventsIndex } from "@/server/queries/events";
 
-export async function GET() {
-  return handleApiRoute(async () => {
-    const events = await getEventsIndex();
-    return NextResponse.json({ events });
-  });
-}
+export const GET = queryRoute(z.object({}), async () => ({ events: await getEventsIndex() }));

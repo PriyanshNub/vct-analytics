@@ -1,69 +1,34 @@
 /**
- * The flag-gating contract (PLANNING.md §4), implemented once and reused
- * by every API route that touches a performance- or economy-derived stat.
+ * The flag-gating rule (PLANNING.md §4): a stat the source didn't record is
+ * never turned into 0 or silently dropped. It is always { value, available }
+ * so the UI can show "—".
  *
- * Rule: a gated stat is never silently coerced to 0 or dropped. It's
- * always shaped as { value, available } so a client can render "—"
- * instead of a fabricated number.
- *
- * Verified against the real data before writing this (see the approved
- * plan): killsAll/deathsAll/assistsAll are populated on 100% of player_map
- * rows regardless of performanceAvailable — they are NOT gated. Rating/
- * ACS/ADR/KAST/HS%/FK/FD/multikills/clutches ARE gated by
- * performanceAvailable (some columns leak through on a minority of
- * "unavailable" rows — a known source-data quirk — but the flag is the
- * contract everyone downstream relies on, so it wins regardless).
- * econ/loadout/bank are gated by economyAvailable.
+ * Which flag gates what (checked against the real data):
+ *  - kills / deaths / assists: always present, never gated.
+ *  - rating, ACS, ADR, KAST, HS%, FK/FD, multikills, clutches, MPR:
+ *    maps.performanceAvailable (the flag wins even if a column has a value).
+ *  - econ: maps.economyAvailable.
  */
+export type Gated = {
+  value: number | null;
+  available: boolean;
+  /** Set on averages, to show "based on N of M maps". */
+  mapsCounted?: number;
+  mapsTotal?: number;
+};
 
-export type Gated<T> = { value: T | null; available: boolean };
-
-export function gated<T>(value: T | null | undefined, available: boolean): Gated<T> {
-  return { value: available && value !== undefined && value !== null ? value : null, available };
+export function gated(value: number | null | undefined, available: boolean): Gated {
+  return { value: available ? (value ?? null) : null, available };
 }
 
-/** Stat fields gated by maps.performanceAvailable. */
-export const PERFORMANCE_FIELDS = [
-  "ratingAll",
-  "acsAll",
-  "adrAll",
-  "kastAll",
-  "hsPctAll",
-  "fkAll",
-  "fdAll",
-  "twoK",
-  "threeK",
-  "fourK",
-  "fiveK",
-  "clutch1v1",
-  "clutch1v2",
-  "clutch1v3",
-  "clutch1v4",
-  "clutch1v5",
-  "mprAll",
-] as const;
-
-/** Stat fields gated by maps.economyAvailable. */
-export const ECONOMY_FIELDS = ["econ"] as const;
-
-/** Fields that are always populated regardless of either flag — never gated. */
-export const OVERVIEW_FIELDS = ["killsAll", "deathsAll", "assistsAll"] as const;
-
-/**
- * Aggregate a numeric stat across a set of rows that carry both the value
- * and the row's performanceAvailable flag, returning a gated average plus
- * the sample size so a client can show "based on N of M maps" rather than
- * imply full coverage.
- */
-export function gatedAverage(
-  rows: { value: number | null; performanceAvailable: boolean }[],
-): Gated<number> & { mapsCounted: number; mapsTotal: number } {
+/** Average over the maps whose flag is on, plus how many maps that was. */
+export function gatedAverage(rows: { value: number | null; performanceAvailable: boolean }[]): Gated {
   const counted = rows.filter((r) => r.performanceAvailable && r.value !== null);
-  const mapsTotal = rows.length;
-  const mapsCounted = counted.length;
-  if (mapsCounted === 0) {
-    return { value: null, available: false, mapsCounted, mapsTotal };
-  }
-  const sum = counted.reduce((acc, r) => acc + (r.value as number), 0);
-  return { value: sum / mapsCounted, available: true, mapsCounted, mapsTotal };
+  const sum = counted.reduce((total, r) => total + (r.value as number), 0);
+  return {
+    value: counted.length ? sum / counted.length : null,
+    available: counted.length > 0,
+    mapsCounted: counted.length,
+    mapsTotal: rows.length,
+  };
 }

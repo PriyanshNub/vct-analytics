@@ -158,12 +158,12 @@ each stage):
 | **React 19** | All components. |
 | **TypeScript** | Everything in `src/`, `etl/`. |
 | **Prisma 7** (`@prisma/client`, `prisma`) | Schema definition (`prisma/schema.prisma`), migrations, and the typed client used for simple CRUD-shaped reads (`prisma.player.findUnique`, etc.). |
-| **`@prisma/adapter-pg`** | The required Prisma 7+ driver adapter — every `PrismaClient` construction (`src/lib/db.ts`, and each ETL script) wraps a `pg` connection through this instead of Prisma's old built-in connector. |
+| **`@prisma/adapter-pg`** | The required Prisma 7+ driver adapter — every `PrismaClient` construction (`src/server/db.ts`, and each ETL script) wraps a `pg` connection through this instead of Prisma's old built-in connector. |
 | **`pg`** | The actual Postgres driver underneath `@prisma/adapter-pg`. |
 | **Raw `prisma.$queryRaw`/`$queryRawUnsafe`** | The majority of real query logic — every stats/records/leaderboard/card endpoint hand-writes SQL (CTEs, window functions, `FILTER (WHERE ...)`) rather than using Prisma's query builder, because the aggregations needed (gated averages, percentile ranks, team-grain dedup) aren't expressible in it. |
 | **`@duckdb/node-api`** | `etl/load.ts` only — reads the source `.duckdb` file read-only. Not used anywhere in the running app. |
-| **Zod** | Every API route's query-param validation (`src/lib/validation.ts` + route-specific schemas) — bad input becomes a `400`, never an unvalidated raw-SQL risk. |
-| **TanStack Table v8** (`@tanstack/react-table`) | `/stats` page (`stats-table.tsx`) — the big sortable player/team stats table. Pinned to v8 (v9 is a rewrite, deliberately avoided). |
+| **Zod** | Every API route's query-param validation (shared pieces in `src/server/params.ts`, each route's schema in `src/server/queries/`) — bad input becomes a `400`, never an unvalidated raw-SQL risk. |
+| **TanStack Table v8** (`@tanstack/react-table`) | `/stats` page (`components/stats/`) — the big sortable player/team stats table. Pinned to v8 (v9 is a rewrite, deliberately avoided). |
 | **Recharts** | `rating-chart.tsx` (player profile Glicko-2 history line chart). |
 | **`next/og` `ImageResponse`** | Downloadable player/team card generation (`src/app/api/card/player/[id]/route.tsx`, `.../team/[id]/route.tsx`) — Satori-based image rendering, built into Next.js; **no `@vercel/og` package is installed or needed**. |
 | **`@base-ui/react`** | The primitive underneath every `src/components/ui/*` shadcn component (Button, Tabs, Tooltip, etc.) — **not Radix**, despite shadcn's typical association with Radix. Uses a `render` prop for polymorphism, not `asChild`. |
@@ -229,53 +229,13 @@ vct-analytics/
 │   │       └── card/player/[id]/, card/team/[id]/            # route.tsx
 │   │                                                          # (ImageResponse,
 │   │                                                          #  JSX needs .tsx).
-│   ├── components/
-│   │   ├── ui/                     # shadcn-generated primitives (Button, Card,
-│   │   │                            # Table, Tabs, Badge, Input, Tooltip).
-│   │   ├── *-view.tsx               # One client component per page's
-│   │   │                            # interactive filter/sort/search body
-│   │   │                            # (stats-table, kill-records-view,
-│   │   │                            #  map-records-view, head-to-head-view,
-│   │   │                            #  nemesis-view, network-view,
-│   │   │                            #  rankings-view, home-view,
-│   │   │                            #  players-index-view, teams-index-view,
-│   │   │                            #  events-view).
-│   │   ├── bracket-view.tsx          # SVG-based deterministic bracket renderer.
-│   │   ├── stage-match-list.tsx      # Non-bracket / fallback match list.
-│   │   ├── card-radar-chart.tsx      # Radar chart SVG for player/team cards.
-│   │   ├── rating-chart.tsx          # Recharts Glicko-2 history line chart.
-│   │   ├── stat-cell.tsx             # Renders {value, available} as a number
-│   │   │                              # or "—" — the one gating UI primitive.
-│   │   ├── filter-pill.tsx           # Shared Pill/FilterRow building blocks.
-│   │   ├── record-filters.tsx        # Year/Region filter panel (shared,
-│   │   │                              # exports the canonical YEARS/REGIONS
-│   │   │                              # lists used everywhere).
-│   │   ├── az-jump-nav.tsx           # A-Z anchor nav for /players, /teams.
-│   │   ├── site-nav.tsx              # Top nav bar + brand + theme toggle.
-│   │   └── theme-provider.tsx, theme-toggle.tsx
-│   ├── lib/
-│   │   ├── db.ts                    # Prisma Client singleton (dev-mode safe).
-│   │   ├── gating.ts                 # The {value, available} gating contract.
-│   │   ├── validation.ts             # Shared Zod schemas (pagination, year,
-│   │   │                              # region, sortDir) + parseParams().
-│   │   ├── sql-filters.ts            # regionFilterSql/yearFilterSql — the one
-│   │   │                              # shared SQL translation for those filters.
-│   │   ├── api-response.ts           # handleApiRoute() — uniform error->JSON.
-│   │   ├── format.ts                 # formatNumber/Decimal/Percent/Date,
-│   │   │                              # countryFlag() emoji conversion.
-│   │   ├── agent-roles.ts            # Static Valorant agent -> role map.
-│   │   ├── bracket.ts                # Round-label normalization + team-
-│   │   │                              # progression edge inference for /events.
-│   │   ├── card-radar.ts             # Radar chart polygon math + pctTo100().
-│   │   ├── card-fonts.ts             # Loads Inter .woff bytes for Satori.
-│   │   ├── utils.ts                  # shadcn's cn() re-export point.
-│   │   └── queries/                  # Server-Component-callable query
-│   │       │                          # functions, shared by pages AND their
-│   │       │                          # matching API routes (no self-fetch).
-│   │       ├── players.ts, teams.ts            # Index-page listing queries.
-│   │       ├── player-profile.ts, team-profile.ts  # Single-entity profile queries.
-│   │       ├── player-card.ts, team-card.ts     # Downloadable-card data + percentiles.
-│   │       └── events.ts                        # Events index + bracket detail.
+│   ├── components/              # <feature>/, shared/, layout/, ui/ (shadcn)
+│   ├── hooks/                    # useApi: fetch + abort for client views.
+│   ├── server/                   # db, Zod params, route helpers, SQL fragments
+│   │   └── queries/              # and one query module per feature, shared by
+│   │                             # pages AND API routes. See ARCHITECTURE.md.
+│   ├── lib/                      # Pure functions: gating, bracket, graph,
+│   │                             # card-radar, format, agent-roles.
 │   ├── assets/fonts/                 # Inter-Regular.woff, Inter-Bold.woff
 │   │                                  # (extracted from @fontsource/inter,
 │   │                                  #  the package itself is not installed).
@@ -545,7 +505,7 @@ application or its build/ETL scripts:
 
 | Variable | Used by | Purpose | Where to get/set it |
 |---|---|---|---|
-| `DATABASE_URL` | `src/lib/db.ts` (app), `etl/load.ts`, `etl/compute-mpr.ts`, `etl/compute-network.ts`, the C++ engine (read directly from the shell environment, not a `.env` file — libpq reads it natively) | Postgres connection string, standard `postgresql://user:pass@host:port/db?schema=public` format | For local dev, matches `docker-compose.yml`'s hardcoded credentials exactly: `postgresql://vct:vct_dev_password@localhost:5432/vct_analytics?schema=public`. For production, this must point at a hosted Postgres instance (see §9). |
+| `DATABASE_URL` | `src/server/db.ts` (app), `etl/load.ts`, `etl/compute-mpr.ts`, `etl/compute-network.ts`, the C++ engine (read directly from the shell environment, not a `.env` file — libpq reads it natively) | Postgres connection string, standard `postgresql://user:pass@host:port/db?schema=public` format | For local dev, matches `docker-compose.yml`'s hardcoded credentials exactly: `postgresql://vct:vct_dev_password@localhost:5432/vct_analytics?schema=public`. For production, this must point at a hosted Postgres instance (see §9). |
 
 One more, ETL-specific, **optional** variable:
 
@@ -553,7 +513,7 @@ One more, ETL-specific, **optional** variable:
 |---|---|---|---|
 | `DUCKDB_PATH` | `etl/load.ts` only | Overrides where the ETL looks for the source `.duckdb` snapshot | Auto-discovers a single `vct*.duckdb` file in the project root; throws a clear error if zero or multiple candidates are found without this being set |
 
-`NODE_ENV` is read once (`src/lib/db.ts`, to decide whether to cache the
+`NODE_ENV` is read once (`src/server/db.ts`, to decide whether to cache the
 Prisma Client singleton on `globalThis` for dev-mode hot-reload safety)
 but this is set automatically by Next.js/Node tooling, never something a
 developer sets by hand.
@@ -723,6 +683,6 @@ Gathered from what's actually verifiable in the code — not speculation.
   (`engine/build/CMakeFiles/glicko_engine.dir/compiler_depend.ts`, not
   real TypeScript at all). Added an explicit `"engine/**"` ignore entry.
   Verified: `npm run lint` now runs clean (0 errors; one pre-existing,
-  unrelated React Compiler warning in `stats-table.tsx` remains,
+  unrelated React Compiler warning in `components/stats/sortable-table.tsx` remains,
   harmless — TanStack Table's `useReactTable()` returns functions that
   can't be memoized, which the compiler flags but doesn't error on).

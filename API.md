@@ -5,7 +5,7 @@ running in the Node.js runtime (required — the Postgres driver isn't
 Edge-compatible). Bad query params return `400` with a JSON `{"error":
 "..."}` message; a missing resource returns `404` the same way. Nothing
 ever returns a raw 500 stack trace to the client — see
-`src/lib/api-response.ts`.
+`src/server/http.ts`.
 
 ## The gating shape
 

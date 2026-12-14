@@ -5,7 +5,10 @@
  * against this static map. Needs a manual update whenever a new agent
  * launches after this list was last checked.
  */
-export const AGENT_ROLES: Record<string, "Duelist" | "Controller" | "Initiator" | "Sentinel"> = {
+export const ROLES = ["Duelist", "Initiator", "Controller", "Sentinel"] as const;
+export type Role = (typeof ROLES)[number];
+
+export const AGENT_ROLES: Record<string, Role> = {
   jett: "Duelist",
   raze: "Duelist",
   phoenix: "Duelist",
